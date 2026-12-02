@@ -1,12 +1,15 @@
 import { createClient } from '@supabase/supabase-js'
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
-
-if (!supabaseUrl || !supabaseAnonKey) {
-  throw new Error(
-    'إعدادات Supabase غير موجودة. أضف VITE_SUPABASE_URL و VITE_SUPABASE_ANON_KEY إلى ملف .env.local',
-  )
+function clean(value) {
+  if (typeof value !== 'string') return ''
+  return value.trim().replace(/^['"]+|['"]+$/g, '').trim()
 }
 
-export const supabase = createClient(supabaseUrl, supabaseAnonKey)
+const supabaseUrl = clean(import.meta.env.VITE_SUPABASE_URL)
+const supabaseAnonKey = clean(import.meta.env.VITE_SUPABASE_ANON_KEY)
+
+export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey)
+
+export const supabase = isSupabaseConfigured
+  ? createClient(supabaseUrl, supabaseAnonKey)
+  : null
