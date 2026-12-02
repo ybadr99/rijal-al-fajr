@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { supabase } from './lib/supabase'
+import { SUPABASE_CONFIG_ERROR, supabase } from './lib/supabase'
 import {
   getAttendanceForDate,
   getMembers,
@@ -39,6 +39,12 @@ function App() {
     let cancelled = false
 
     async function load() {
+      if (!supabase) {
+        setConnectionError(SUPABASE_CONFIG_ERROR)
+        setLoading(false)
+        return
+      }
+
       try {
         const members = await getMembers()
         if (cancelled) return
@@ -63,6 +69,8 @@ function App() {
   }, [date])
 
   useEffect(() => {
+    if (!supabase) return
+
     const channel = supabase
       .channel('attendance-changes')
       .on(

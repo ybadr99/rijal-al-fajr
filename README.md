@@ -59,6 +59,15 @@ npm run preview
 3. أضف متغيري البيئة `VITE_SUPABASE_URL` و`VITE_SUPABASE_ANON_KEY` في إعدادات المشروع على المنصة.
 4. أعد النشر بعد إضافة المتغيرات.
 
+## Deploy to GitHub Pages
+
+The Vite `base` is set to `/rijal-al-fajr/`, matching the repository name.
+
+1. Push the code to a public GitHub repository, on the `main` branch.
+2. In the repo go to **Settings → Secrets and variables → Actions → New repository secret** and add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
+3. Go to **Settings → Pages → Source** and choose **GitHub Actions**.
+4. Push a commit (or run the workflow manually from the **Actions** tab), then open `https://USERNAME.github.io/REPO_NAME/`.
+
 ## البيانات القديمة
 
 إذا كان `localStorage` يحتوي على حضور قديم من النسخة السابقة، سيظهر زر «رفع البيانات القديمة» في التطبيق. يرفع الحضور القديم إلى Supabase بمطابقة أسماء الأعضاء ثم يمسح البيانات المحلية.
