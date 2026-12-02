@@ -1,0 +1,139 @@
+import { supabase } from './supabase'
+
+const SAVE_ERROR = 'تعذر الحفظ، حاول مرة أخرى'
+const LEGACY_MEMBERS_KEY = 'rijal-al-fajr:members'
+const LEGACY_ATTENDANCE_KEY = 'rijal-al-fajr:attendance'
+
+export async function getMembers() {
+  const { data, error } = await supabase
+    .from('members')
+    .select('id, name, sort_order, active')
+    .eq('active', true)
+    .order('sort_order', { ascending: true })
+
+  // Older/partial schemas may not have sort_order/active yet. Fall back to
+  // the insertion order (id) so the app keeps working.
+  if (error) {
+    const fallback = await supabase
+      .from('members')
+      .select('id, name')
+      .order('id', { ascending: true })
+    if (fallback.error) throw fallback.error
+    return fallback.data.map((row, index) => ({
+      id: String(row.id),
+      name: row.name,
+      sortOrder: index + 1,
+    }))
+  }
+
+  return data.map((row, index) => ({
+    id: String(row.id),
+    name: row.name,
+    sortOrder: row.sort_order ?? index + 1,
+  }))
+}
+
+export async function getAttendanceForDate(date) {
+  const { data, error } = await supabase
+    .from('attendance')
+    .select('member_id')
+    .eq('date', date)
+    .eq('present', true)
+
+  if (error) throw error
+
+  return data.map((row) => String(row.member_id))
+}
+
+export async function getAttendanceForRange(startDate, endDate) {
+  const { data, error } = await supabase
+    .from('attendance')
+    .select('member_id, date, present')
+    .gte('date', startDate)
+    .lte('date', endDate)
+
+  if (error) throw error
+
+  const byDate = {}
+  for (const row of data) {
+    if (!row.present) continue
+    if (!byDate[row.date]) byDate[row.date] = []
+    byDate[row.date].push(String(row.member_id))
+  }
+  return byDate
+}
+
+export async function setAttendance(memberId, date, present) {
+  if (present) {
+    const { error } = await supabase
+      .from('attendance')
+      .upsert(
+        { member_id: Number(memberId), date, present: true },
+        { onConflict: 'member_id,date' },
+      )
+    if (error) throw new Error(SAVE_ERROR)
+    return
+  }
+
+  const { error } = await supabase
+    .from('attendance')
+    .delete()
+    .eq('member_id', Number(memberId))
+    .eq('date', date)
+
+  if (error) throw new Error(SAVE_ERROR)
+}
+
+function normalize(text) {
+  return text
+    .replace(/[\u064B-\u065F\u0670]/g, '')
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ى/g, 'ي')
+    .replace(/ة/g, 'ه')
+    .trim()
+}
+
+export function hasLegacyAttendance() {
+  try {
+    const raw = localStorage.getItem(LEGACY_ATTENDANCE_KEY)
+    if (!raw) return false
+    const attendance = JSON.parse(raw)
+    return Object.keys(attendance).length > 0
+  } catch {
+    return false
+  }
+}
+
+export async function migrateLegacyAttendance(members) {
+  let oldMembers
+  let attendance
+  try {
+    oldMembers = JSON.parse(localStorage.getItem(LEGACY_MEMBERS_KEY) ?? '[]')
+    attendance = JSON.parse(localStorage.getItem(LEGACY_ATTENDANCE_KEY) ?? '{}')
+  } catch {
+    return false
+  }
+
+  if (!Array.isArray(oldMembers) || oldMembers.length === 0) return false
+
+  const nameById = new Map(oldMembers.map((m) => [String(m.id), m.name]))
+  const idByName = new Map()
+  for (const member of members) {
+    const key = normalize(member.name)
+    if (!idByName.has(key)) idByName.set(key, member.id)
+  }
+
+  for (const [date, ids] of Object.entries(attendance)) {
+    for (const id of ids) {
+      const name = nameById.get(String(id))
+      if (!name) continue
+      const newId = idByName.get(normalize(name))
+      if (!newId) continue
+      await setAttendance(newId, date, true)
+    }
+  }
+
+  localStorage.removeItem(LEGACY_ATTENDANCE_KEY)
+  localStorage.removeItem(LEGACY_MEMBERS_KEY)
+  return true
+}
