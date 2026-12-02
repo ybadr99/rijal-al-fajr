@@ -50,14 +50,15 @@ npm run build
 npm run preview
 ```
 
-## النشر
+## النشر على Vercel
 
-يمكن النشر على Vercel أو Netlify:
+1. استورد مستودع المشروع في [Vercel](https://vercel.com).
+2. اختر `Vite` كـ Framework Preset.
+3. أمر البناء: `npm run build`، ومجلد الإخراج: `dist`.
+4. أضف متغيري البيئة `VITE_SUPABASE_URL` و`VITE_SUPABASE_ANON_KEY` في إعدادات المشروع، لكل من Production وPreview وDevelopment.
+5. أعد النشر (Redeploy) بعد أي تغيير على متغيرات البيئة.
 
-1. اربط مستودع المشروع بالمنصة.
-2. أمر البناء: `npm run build`، ومجلد النشر: `dist`.
-3. أضف متغيري البيئة `VITE_SUPABASE_URL` و`VITE_SUPABASE_ANON_KEY` في إعدادات المشروع على المنصة.
-4. أعد النشر بعد إضافة المتغيرات.
+ينشر Vercel الموقع من الجذر `/` عند كل دفعة إلى المستودع.
 
 ## البيانات القديمة
 
