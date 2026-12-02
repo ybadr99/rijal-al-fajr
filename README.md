@@ -1,0 +1,82 @@
+# رجال الفجر – الحضور
+
+تطبيق بسيط لتسجيل حضور صلاة الفجر، مبني باستخدام React وVite وTailwind CSS، مع تخزين البيانات في Supabase لتتم مشاركتها بين الأجهزة. لا يوجد تسجيل دخول في التطبيق.
+
+## المتطلبات
+
+- Node.js
+- npm
+- حساب على [Supabase](https://supabase.com)
+
+## إعداد Supabase
+
+1. أنشئ مشروعًا جديدًا من لوحة Supabase.
+2. من `Project Settings` ثم `API` انسخ:
+   - `Project URL` وضعه في `VITE_SUPABASE_URL`.
+   - `anon public` key وضعه في `VITE_SUPABASE_ANON_KEY`.
+3. انسخ `.env.example` إلى `.env.local` واملأ القيمتين:
+
+```bash
+cp .env.example .env.local
+```
+
+4. افتح `SQL Editor` في Supabase وشغّل محتوى `supabase/schema.sql` بالكامل. هذا ينشئ جدولي `members` و`attendance`، ويفعّل Row Level Security مع سياسات تسمح لدور `anon` بالقراءة والكتابة (لأن التطبيق بلا تسجيل دخول).
+5. ثبّت الحزم ثم أضف الأعضاء مرة واحدة:
+
+```bash
+npm install
+npm run seed
+```
+
+يقرأ سكربت `scripts/seed.js` ملف `src/data/members.txt` ويضيف الأسماء إلى جدول `members` مع الحفاظ على الترتيب والأسماء المكررة. لن يضيف شيئًا إذا كان الجدول يحتوي على أعضاء بالفعل.
+
+> ملاحظة أمنية: أي شخص لديه رابط التطبيق يمكنه تعديل البيانات. يمكن إضافة PIN بسيط أو Supabase Auth لاحقًا عند الحاجة.
+
+## التشغيل أثناء التطوير
+
+```bash
+npm run dev
+```
+
+## بناء نسخة الإنتاج
+
+```bash
+npm run build
+```
+
+## معاينة نسخة الإنتاج
+
+```bash
+npm run preview
+```
+
+## النشر
+
+يمكن النشر على Vercel أو Netlify:
+
+1. اربط مستودع المشروع بالمنصة.
+2. أمر البناء: `npm run build`، ومجلد النشر: `dist`.
+3. أضف متغيري البيئة `VITE_SUPABASE_URL` و`VITE_SUPABASE_ANON_KEY` في إعدادات المشروع على المنصة.
+4. أعد النشر بعد إضافة المتغيرات.
+
+## البيانات القديمة
+
+إذا كان `localStorage` يحتوي على حضور قديم من النسخة السابقة، سيظهر زر «رفع البيانات القديمة» في التطبيق. يرفع الحضور القديم إلى Supabase بمطابقة أسماء الأعضاء ثم يمسح البيانات المحلية.
+
+## بنية المشروع
+
+```text
+scripts/
+  seed.js
+src/
+  data/
+    members.txt
+  lib/
+    storage.js
+    supabase.js
+  App.jsx
+  index.css
+  main.jsx
+supabase/
+  schema.sql
+```
