@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { SUPABASE_CONFIG_ERROR, supabase } from './lib/supabase'
+import { isSupabaseConfigured, supabase } from './lib/supabase'
 import {
   getAttendanceForDate,
   getMembers,
@@ -36,6 +36,10 @@ function App() {
   const [migrating, setMigrating] = useState(false)
 
   useEffect(() => {
+    if (!isSupabaseConfigured) {
+      return
+    }
+
     let cancelled = false
 
     async function load() {
@@ -69,7 +73,7 @@ function App() {
   }, [date])
 
   useEffect(() => {
-    if (!supabase) return
+    if (!isSupabaseConfigured) return
 
     const channel = supabase
       .channel('attendance-changes')
@@ -144,6 +148,17 @@ function App() {
     } finally {
       setMigrating(false)
     }
+  }
+
+  if (!isSupabaseConfigured) {
+    return (
+      <main className="min-h-screen flex items-center justify-center bg-stone-50 px-4 text-stone-900">
+        <p className="max-w-md text-center text-red-600" dir="rtl">
+          إعدادات Supabase غير موجودة. أضف VITE_SUPABASE_URL و VITE_SUPABASE_ANON_KEY
+          في إعدادات Vercel (Environment Variables) ثم أعد النشر (Redeploy).
+        </p>
+      </main>
+    )
   }
 
   if (loading) {
