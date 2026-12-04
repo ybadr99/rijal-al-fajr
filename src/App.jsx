@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import MemberHistory from './components/MemberHistory'
+import MembersView from './components/MembersView'
 import TodayView from './components/TodayView'
 import WeekView from './components/WeekView'
 import { collapseSpaces } from './lib/arabic'
 import { formatArabicDate, todayCairo } from './lib/dates'
 import {
   createMember,
+  deleteMember,
   getAllMembers,
   getAttendanceForDate,
   hasLegacyAttendance,
@@ -24,6 +26,7 @@ const SUPABASE_CONFIG_ERROR =
 const TABS = [
   { id: 'today', label: 'اليوم' },
   { id: 'week', label: 'الأسبوع' },
+  { id: 'members', label: 'الأعضاء' },
   { id: 'history', label: 'سجل العضو' },
 ]
 
@@ -165,10 +168,6 @@ function App() {
   }, [date])
 
   const activeMembers = useMemo(() => members.filter((member) => member.active), [members])
-  const inactiveMembers = useMemo(
-    () => members.filter((member) => !member.active),
-    [members],
-  )
 
   async function handleToggleToday(memberId) {
     const wasPresent = present.includes(memberId)
@@ -279,6 +278,23 @@ function App() {
     }
   }
 
+  async function handleDeleteMember(memberId) {
+    const previous = members.find((member) => member.id === memberId)
+    if (!previous) return
+
+    setSaveError('')
+    setMembers((current) => current.filter((member) => member.id !== memberId))
+    setPresent((current) => current.filter((id) => id !== memberId))
+
+    try {
+      await deleteMember(memberId)
+    } catch (error) {
+      setMembers((current) => sortMembers([...current, previous]))
+      setSaveError(SAVE_ERROR)
+      throw error
+    }
+  }
+
   async function handleMigrate() {
     setSaveError('')
     setMigrating(true)
@@ -337,7 +353,7 @@ function App() {
 
         <nav
           aria-label="الأقسام"
-          className="no-print mb-4 grid grid-cols-3 gap-1 rounded-xl bg-stone-200 p-1"
+          className="no-print mb-4 grid grid-cols-4 gap-1 rounded-xl bg-stone-200 p-1"
         >
           {TABS.map((tab) => (
             <button
@@ -367,14 +383,9 @@ function App() {
             date={date}
             members={activeMembers}
             allMembers={members}
-            inactiveMembers={inactiveMembers}
             present={present}
             onToggle={handleToggleToday}
             onCreate={handleCreateMember}
-            onRename={handleRenameMember}
-            onDelete={(memberId) => handleSetActive(memberId, false)}
-            onRestore={(memberId) => handleSetActive(memberId, true)}
-            onOpenHistory={openHistory}
             legacyAvailable={legacyAvailable}
             migrating={migrating}
             onMigrate={handleMigrate}
@@ -383,6 +394,16 @@ function App() {
 
         {activeTab === 'week' && (
           <WeekView members={activeMembers} onOpenHistory={openHistory} />
+        )}
+
+        {activeTab === 'members' && (
+          <MembersView
+            members={members}
+            onRename={handleRenameMember}
+            onSetActive={handleSetActive}
+            onDelete={handleDeleteMember}
+            onOpenHistory={openHistory}
+          />
         )}
 
         {activeTab === 'history' && (
