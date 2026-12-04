@@ -7,3 +7,81 @@
 body {
   font-family: var(--font-sans);
 }
+
+.print-only {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 10mm;
+  }
+
+  body,
+  main {
+    background: #fff !important;
+    color: #000 !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  .week-print-area,
+  .week-print-area > div {
+    max-height: none !important;
+    overflow: visible !important;
+    border: 0 !important;
+  }
+
+  .week-table {
+    width: 100% !important;
+    min-width: 0 !important;
+    border-collapse: collapse !important;
+    font-size: 10pt !important;
+  }
+
+  .week-table thead {
+    display: table-header-group;
+  }
+
+  .week-table tfoot {
+    display: table-row-group;
+  }
+
+  .week-table tr {
+    break-inside: avoid;
+  }
+
+  .week-table th,
+  .week-table td,
+  .week-table th *,
+  .week-table td * {
+    position: static !important;
+    background: #fff !important;
+    color: #000 !important;
+    box-shadow: none !important;
+  }
+
+  .week-table th,
+  .week-table td {
+    border: 1px solid #000 !important;
+    padding: 3pt !important;
+  }
+
+  .week-table .attendance-present {
+    font-weight: 700 !important;
+  }
+
+  .week-table button {
+    border: 0 !important;
+    background: transparent !important;
+    color: #000 !important;
+    min-height: 0 !important;
+  }
+}
