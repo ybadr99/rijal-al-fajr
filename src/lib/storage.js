@@ -1,15 +1,32 @@
+import { collapseSpaces, normalizeArabic } from './arabic'
 import { supabase } from './supabase'
 
 const SAVE_ERROR = 'تعذر الحفظ، حاول مرة أخرى'
 const LEGACY_MEMBERS_KEY = 'rijal-al-fajr:members'
 const LEGACY_ATTENDANCE_KEY = 'rijal-al-fajr:attendance'
+const MEMBER_COLUMNS = 'id, name, sort_order, active'
 
-export async function getMembers() {
-  const { data, error } = await supabase
+function mapMember(row, index) {
+  return {
+    id: String(row.id),
+    name: row.name,
+    sortOrder: row.sort_order ?? index + 1,
+    active: row.active !== false,
+  }
+}
+
+async function fetchMembers(activeOnly) {
+  let query = supabase
     .from('members')
-    .select('id, name, sort_order, active')
-    .eq('active', true)
+    .select(MEMBER_COLUMNS)
     .order('sort_order', { ascending: true })
+    .order('id', { ascending: true })
+
+  if (activeOnly) {
+    query = query.eq('active', true)
+  }
+
+  const { data, error } = await query
 
   // Older/partial schemas may not have sort_order/active yet. Fall back to
   // the insertion order (id) so the app keeps working.
@@ -23,14 +40,19 @@ export async function getMembers() {
       id: String(row.id),
       name: row.name,
       sortOrder: index + 1,
+      active: true,
     }))
   }
 
-  return data.map((row, index) => ({
-    id: String(row.id),
-    name: row.name,
-    sortOrder: row.sort_order ?? index + 1,
-  }))
+  return data.map(mapMember)
+}
+
+export function getMembers() {
+  return fetchMembers(true)
+}
+
+export function getAllMembers() {
+  return fetchMembers(false)
 }
 
 export async function getAttendanceForDate(date) {
@@ -84,13 +106,55 @@ export async function setAttendance(memberId, date, present) {
   if (error) throw new Error(SAVE_ERROR)
 }
 
-function normalize(text) {
-  return text
-    .replace(/[\u064B-\u065F\u0670]/g, '')
-    .replace(/[أإآ]/g, 'ا')
-    .replace(/ى/g, 'ي')
-    .replace(/ة/g, 'ه')
-    .trim()
+export async function createMember(rawName) {
+  const name = collapseSpaces(rawName)
+  if (!name) throw new Error('الاسم مطلوب')
+
+  const { data: last, error: lastError } = await supabase
+    .from('members')
+    .select('sort_order')
+    .order('sort_order', { ascending: false, nullsFirst: false })
+    .limit(1)
+    .maybeSingle()
+
+  if (lastError) throw new Error(SAVE_ERROR)
+
+  const sortOrder = (last?.sort_order ?? 0) + 1
+  const { data, error } = await supabase
+    .from('members')
+    .insert({ name, sort_order: sortOrder, active: true })
+    .select(MEMBER_COLUMNS)
+    .single()
+
+  if (error) throw new Error(SAVE_ERROR)
+  return mapMember(data, 0)
+}
+
+export async function renameMember(memberId, rawName) {
+  const name = collapseSpaces(rawName)
+  if (!name) throw new Error('الاسم مطلوب')
+
+  const { data, error } = await supabase
+    .from('members')
+    .update({ name })
+    .eq('id', Number(memberId))
+    .select(MEMBER_COLUMNS)
+    .single()
+
+  if (error) throw new Error(SAVE_ERROR)
+  return mapMember(data, 0)
+}
+
+export async function setMemberActive(memberId, active) {
+  const { data, error } = await supabase
+    .from('members')
+    .update({ active })
+    .eq('id', Number(memberId))
+    .select(MEMBER_COLUMNS)
+    .single()
+
+  if (error) throw new Error(SAVE_ERROR)
+  return mapMember(data, 0)
 }
 
 export function hasLegacyAttendance() {
@@ -119,7 +183,7 @@ export async function migrateLegacyAttendance(members) {
   const nameById = new Map(oldMembers.map((m) => [String(m.id), m.name]))
   const idByName = new Map()
   for (const member of members) {
-    const key = normalize(member.name)
+    const key = normalizeArabic(member.name)
     if (!idByName.has(key)) idByName.set(key, member.id)
   }
 
@@ -127,7 +191,7 @@ export async function migrateLegacyAttendance(members) {
     for (const id of ids) {
       const name = nameById.get(String(id))
       if (!name) continue
-      const newId = idByName.get(normalize(name))
+      const newId = idByName.get(normalizeArabic(name))
       if (!newId) continue
       await setAttendance(newId, date, true)
     }

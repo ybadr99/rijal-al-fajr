@@ -1,64 +1,83 @@
-import { useEffect, useState } from 'react'
-import { isSupabaseConfigured, supabase } from './lib/supabase'
+import { useEffect, useMemo, useState } from 'react'
+import MemberHistory from './components/MemberHistory'
+import TodayView from './components/TodayView'
+import WeekView from './components/WeekView'
+import { collapseSpaces } from './lib/arabic'
+import { formatArabicDate, todayCairo } from './lib/dates'
 import {
+  createMember,
+  getAllMembers,
   getAttendanceForDate,
-  getMembers,
   hasLegacyAttendance,
   migrateLegacyAttendance,
+  renameMember,
   setAttendance,
+  setMemberActive,
 } from './lib/storage'
+import { isSupabaseConfigured, supabase } from './lib/supabase'
 
 const CONNECTION_ERROR = 'تعذر الاتصال بالخادم، تحقق من الاتصال وحاول مرة أخرى'
 const SAVE_ERROR = 'تعذر الحفظ، حاول مرة أخرى'
+const SUPABASE_CONFIG_ERROR =
+  'إعدادات Supabase غير موجودة. أضف VITE_SUPABASE_URL و VITE_SUPABASE_ANON_KEY في إعدادات Vercel ثم أعد النشر.'
 
-function today() {
-  return new Date().toISOString().slice(0, 10)
-}
+const TABS = [
+  { id: 'today', label: 'اليوم' },
+  { id: 'week', label: 'الأسبوع' },
+  { id: 'history', label: 'سجل العضو' },
+]
 
-function normalize(text) {
-  return text
-    .replace(/[\u064B-\u065F\u0670]/g, '')
-    .replace(/[أإآ]/g, 'ا')
-    .replace(/ى/g, 'ي')
-    .replace(/ة/g, 'ه')
-    .trim()
+function sortMembers(list) {
+  return [...list].sort((a, b) => {
+    const order = (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0)
+    if (order !== 0) return order
+    return String(a.id).localeCompare(String(b.id), 'ar', { numeric: true })
+  })
 }
 
 function App() {
-  const date = today()
-  const [membersList, setMembersList] = useState([])
-  const [query, setQuery] = useState('')
+  const [date, setDate] = useState(() => todayCairo())
+  const [members, setMembers] = useState([])
   const [present, setPresent] = useState([])
   const [loading, setLoading] = useState(true)
   const [connectionError, setConnectionError] = useState('')
   const [saveError, setSaveError] = useState('')
   const [legacyAvailable, setLegacyAvailable] = useState(false)
   const [migrating, setMigrating] = useState(false)
+  const [activeTab, setActiveTab] = useState('today')
+  const [historyMemberId, setHistoryMemberId] = useState(null)
 
   useEffect(() => {
-    if (!isSupabaseConfigured) {
+    const timer = setInterval(() => {
+      const nextDate = todayCairo()
+      setDate((current) => (current === nextDate ? current : nextDate))
+    }, 30000)
+    return () => clearInterval(timer)
+  }, [])
+
+  useEffect(() => {
+    if (!isSupabaseConfigured) return
+
+    if (!supabase) {
+      setConnectionError(SUPABASE_CONFIG_ERROR)
+      setLoading(false)
       return
     }
 
     let cancelled = false
 
     async function load() {
-      if (!supabase) {
-        setConnectionError(SUPABASE_CONFIG_ERROR)
-        setLoading(false)
-        return
-      }
-
+      setConnectionError('')
       try {
-        const members = await getMembers()
+        const [membersData, ids] = await Promise.all([
+          getAllMembers(),
+          getAttendanceForDate(date),
+        ])
         if (cancelled) return
-        setMembersList(members)
-        console.log(`عدد الأعضاء: ${members.length}`)
-
-        const ids = await getAttendanceForDate(date)
-        if (cancelled) return
+        setMembers(sortMembers(membersData))
         setPresent(ids)
         setLegacyAvailable(hasLegacyAttendance())
+        console.log(`عدد الأعضاء: ${membersData.length}`)
       } catch {
         if (!cancelled) setConnectionError(CONNECTION_ERROR)
       } finally {
@@ -73,7 +92,50 @@ function App() {
   }, [date])
 
   useEffect(() => {
-    if (!isSupabaseConfigured) return
+    if (!isSupabaseConfigured || !supabase) return
+
+    const channel = supabase
+      .channel('members-changes')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'members' },
+        (payload) => {
+          if (payload.eventType === 'DELETE') {
+            const id = payload.old?.id
+            if (id == null) return
+            setMembers((current) =>
+              current.filter((member) => member.id !== String(id)),
+            )
+            return
+          }
+
+          const row = payload.new
+          if (!row || row.id == null) return
+
+          setMembers((current) => {
+            const existing = current.find((member) => member.id === String(row.id))
+            const incoming = {
+              id: String(row.id),
+              name: row.name,
+              sortOrder: row.sort_order ?? existing?.sortOrder ?? current.length + 1,
+              active: row.active !== false,
+            }
+            return sortMembers([
+              ...current.filter((member) => member.id !== incoming.id),
+              incoming,
+            ])
+          })
+        },
+      )
+      .subscribe()
+
+    return () => {
+      supabase.removeChannel(channel)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) return
 
     const channel = supabase
       .channel('attendance-changes')
@@ -102,12 +164,13 @@ function App() {
     }
   }, [date])
 
-  const needle = normalize(query)
-  const filtered = needle
-    ? membersList.filter((member) => normalize(member.name).includes(needle))
-    : membersList
+  const activeMembers = useMemo(() => members.filter((member) => member.active), [members])
+  const inactiveMembers = useMemo(
+    () => members.filter((member) => !member.active),
+    [members],
+  )
 
-  async function toggle(memberId) {
+  async function handleToggleToday(memberId) {
     const wasPresent = present.includes(memberId)
     const nextPresent = !wasPresent
     setSaveError('')
@@ -133,11 +196,94 @@ function App() {
     }
   }
 
+  async function handleCreateMember(rawName) {
+    const name = collapseSpaces(rawName)
+    const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2)}`
+    const tempSortOrder =
+      Math.max(0, ...members.map((member) => Number(member.sortOrder) || 0)) + 1
+    const tempMember = { id: tempId, name, sortOrder: tempSortOrder, active: true }
+
+    setSaveError('')
+    setMembers((current) => sortMembers([...current, tempMember]))
+
+    try {
+      const created = await createMember(name)
+      setMembers((current) =>
+        sortMembers([
+          ...current.filter((member) => member.id !== tempId && member.id !== created.id),
+          created,
+        ]),
+      )
+      return created
+    } catch (error) {
+      setMembers((current) => current.filter((member) => member.id !== tempId))
+      setSaveError(SAVE_ERROR)
+      throw error
+    }
+  }
+
+  async function handleRenameMember(memberId, rawName) {
+    const name = collapseSpaces(rawName)
+    const previous = members.find((member) => member.id === memberId)
+    if (!previous) return
+
+    setSaveError('')
+    setMembers((current) =>
+      current.map((member) => (member.id === memberId ? { ...member, name } : member)),
+    )
+
+    try {
+      const updated = await renameMember(memberId, name)
+      setMembers((current) =>
+        sortMembers([
+          ...current.filter((member) => member.id !== memberId),
+          updated,
+        ]),
+      )
+      return updated
+    } catch (error) {
+      setMembers((current) =>
+        current.map((member) => (member.id === memberId ? previous : member)),
+      )
+      setSaveError(SAVE_ERROR)
+      throw error
+    }
+  }
+
+  async function handleSetActive(memberId, active) {
+    const previous = members.find((member) => member.id === memberId)
+    if (!previous) return
+
+    setSaveError('')
+    setMembers((current) =>
+      current.map((member) =>
+        member.id === memberId ? { ...member, active } : member,
+      ),
+    )
+
+    try {
+      const updated = await setMemberActive(memberId, active)
+      setMembers((current) =>
+        sortMembers([
+          ...current.filter((member) => member.id !== memberId),
+          updated,
+        ]),
+      )
+      return updated
+    } catch (error) {
+      setMembers((current) =>
+        current.map((member) => (member.id === memberId ? previous : member)),
+      )
+      setSaveError(SAVE_ERROR)
+      throw error
+    }
+  }
+
   async function handleMigrate() {
     setSaveError('')
     setMigrating(true)
     try {
-      const migrated = await migrateLegacyAttendance(membersList)
+      const migrated = await migrateLegacyAttendance(activeMembers)
       if (migrated) {
         const ids = await getAttendanceForDate(date)
         setPresent(ids)
@@ -150,12 +296,16 @@ function App() {
     }
   }
 
+  function openHistory(memberId) {
+    setHistoryMemberId(memberId)
+    setActiveTab('history')
+  }
+
   if (!isSupabaseConfigured) {
     return (
-      <main className="min-h-screen flex items-center justify-center bg-stone-50 px-4 text-stone-900">
+      <main className="flex min-h-screen items-center justify-center bg-stone-50 px-4 text-stone-900">
         <p className="max-w-md text-center text-red-600" dir="rtl">
-          إعدادات Supabase غير موجودة. أضف VITE_SUPABASE_URL و VITE_SUPABASE_ANON_KEY
-          في إعدادات Vercel (Environment Variables) ثم أعد النشر (Redeploy).
+          {SUPABASE_CONFIG_ERROR}
         </p>
       </main>
     )
@@ -163,7 +313,7 @@ function App() {
 
   if (loading) {
     return (
-      <main className="min-h-screen flex items-center justify-center bg-stone-50 text-stone-900">
+      <main className="flex min-h-screen items-center justify-center bg-stone-50 text-stone-900">
         <p className="text-stone-500">جارٍ التحميل...</p>
       </main>
     )
@@ -171,7 +321,7 @@ function App() {
 
   if (connectionError) {
     return (
-      <main className="min-h-screen flex items-center justify-center bg-stone-50 text-stone-900">
+      <main className="flex min-h-screen items-center justify-center bg-stone-50 px-4 text-stone-900">
         <p className="text-center text-red-600">{connectionError}</p>
       </main>
     )
@@ -179,64 +329,69 @@ function App() {
 
   return (
     <main className="min-h-screen bg-stone-50 text-stone-900">
-      <div className="mx-auto max-w-xl px-4 py-8">
-        <header className="mb-6 flex items-baseline justify-between">
+      <div className="mx-auto max-w-6xl px-4 py-6">
+        <header className="no-print mb-4 flex flex-wrap items-baseline justify-between gap-2">
           <h1 className="text-3xl font-bold">رجال الفجر</h1>
-          <span className="text-sm text-stone-500">حضور اليوم: {present.length}</span>
+          <span className="text-sm text-stone-500">{formatArabicDate(date)}</span>
         </header>
 
-        {legacyAvailable && (
-          <button
-            type="button"
-            onClick={handleMigrate}
-            disabled={migrating}
-            className="mb-4 w-full rounded-lg border border-stone-300 bg-white px-4 py-2 text-sm text-stone-700 hover:border-stone-500 disabled:opacity-50"
-          >
-            {migrating ? 'جارٍ الرفع...' : 'رفع البيانات القديمة'}
-          </button>
-        )}
+        <nav
+          aria-label="الأقسام"
+          className="no-print mb-4 grid grid-cols-3 gap-1 rounded-xl bg-stone-200 p-1"
+        >
+          {TABS.map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              aria-current={activeTab === tab.id ? 'page' : undefined}
+              className={`min-h-12 rounded-lg px-2 py-2 text-sm font-semibold transition ${
+                activeTab === tab.id
+                  ? 'bg-white text-stone-900 shadow-sm'
+                  : 'text-stone-600 hover:bg-stone-100'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </nav>
 
         {saveError && (
-          <p className="mb-4 rounded-lg bg-red-50 px-4 py-2 text-sm text-red-600">
+          <p className="no-print mb-4 rounded-lg bg-red-50 px-4 py-2 text-sm text-red-600">
             {saveError}
           </p>
         )}
 
-        <input
-          type="search"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="ابحث عن عضو..."
-          className="mb-4 w-full rounded-lg border border-stone-300 bg-white px-4 py-3 outline-none focus:border-stone-500"
-        />
+        {activeTab === 'today' && (
+          <TodayView
+            date={date}
+            members={activeMembers}
+            allMembers={members}
+            inactiveMembers={inactiveMembers}
+            present={present}
+            onToggle={handleToggleToday}
+            onCreate={handleCreateMember}
+            onRename={handleRenameMember}
+            onDelete={(memberId) => handleSetActive(memberId, false)}
+            onRestore={(memberId) => handleSetActive(memberId, true)}
+            onOpenHistory={openHistory}
+            legacyAvailable={legacyAvailable}
+            migrating={migrating}
+            onMigrate={handleMigrate}
+          />
+        )}
 
-        <ul className="space-y-2">
-          {filtered.map((member) => {
-            const isPresent = present.includes(member.id)
-            return (
-              <li key={member.id}>
-                <button
-                  type="button"
-                  onClick={() => toggle(member.id)}
-                  className={`flex w-full items-center justify-between rounded-lg border px-4 py-3 text-right transition ${
-                    isPresent
-                      ? 'border-green-600 bg-green-600 text-white'
-                      : 'border-stone-300 bg-white hover:border-stone-500'
-                  }`}
-                >
-                  <span className="flex items-center gap-3">
-                    <span className="w-8 text-sm opacity-70">{member.sortOrder}</span>
-                    <span className="font-semibold">{member.name}</span>
-                  </span>
-                  <span className="text-sm">{isPresent ? 'حاضر' : 'غائب'}</span>
-                </button>
-              </li>
-            )
-          })}
-        </ul>
+        {activeTab === 'week' && (
+          <WeekView members={activeMembers} onOpenHistory={openHistory} />
+        )}
 
-        {filtered.length === 0 && (
-          <p className="mt-6 text-center text-stone-500">لا يوجد عضو بهذا الاسم</p>
+        {activeTab === 'history' && (
+          <MemberHistory
+            members={members}
+            selectedMemberId={historyMemberId}
+            onSelectMember={setHistoryMemberId}
+            today={date}
+          />
         )}
       </div>
     </main>
