@@ -3,30 +3,20 @@ import { MAX_NAME_LENGTH, collapseSpaces, normalizeArabic } from '../lib/arabic'
 import { formatArabicDate } from '../lib/dates'
 import ConfirmDialog from './ConfirmDialog'
 import MemberFormModal from './MemberFormModal'
-import RestoreMembersModal from './RestoreMembersModal'
 
 export default function TodayView({
   date,
   members,
   allMembers,
-  inactiveMembers,
   present,
   onToggle,
   onCreate,
-  onRename,
-  onDelete,
-  onRestore,
-  onOpenHistory,
   legacyAvailable,
   migrating,
   onMigrate,
 }) {
   const [query, setQuery] = useState('')
   const [addOpen, setAddOpen] = useState(false)
-  const [editing, setEditing] = useState(null)
-  const [deleteTarget, setDeleteTarget] = useState(null)
-  const [deleting, setDeleting] = useState(false)
-  const [restoreOpen, setRestoreOpen] = useState(false)
   const [pendingCreate, setPendingCreate] = useState(null)
   const [creating, setCreating] = useState(false)
   const [searchError, setSearchError] = useState('')
@@ -49,7 +39,8 @@ export default function TodayView({
     setSearchError('')
     setCreating(true)
     try {
-      await onCreate(name)
+      const created = await onCreate(name)
+      if (created?.id) await onToggle(created.id)
       setQuery('')
       setPendingCreate(null)
     } catch {
@@ -78,19 +69,6 @@ export default function TodayView({
     }
 
     runCreate(searchName)
-  }
-
-  async function confirmDelete() {
-    if (!deleteTarget) return
-    setDeleting(true)
-    try {
-      await onDelete(deleteTarget.id)
-    } catch {
-      // The parent shows the Arabic save error and rolls the row back.
-    } finally {
-      setDeleting(false)
-      setDeleteTarget(null)
-    }
   }
 
   return (
@@ -126,16 +104,6 @@ export default function TodayView({
         </button>
       )}
 
-      {inactiveMembers.length > 0 && (
-        <button
-          type="button"
-          onClick={() => setRestoreOpen(true)}
-          className="mb-3 text-sm font-semibold text-stone-600 underline underline-offset-4"
-        >
-          الأعضاء المحذوفون ({inactiveMembers.length})
-        </button>
-      )}
-
       <input
         type="search"
         value={query}
@@ -168,48 +136,9 @@ export default function TodayView({
               >
                 <span className="flex min-w-0 items-center gap-3">
                   <span className="w-8 shrink-0 text-sm opacity-70">{index + 1}</span>
-                  <span
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      onOpenHistory(member.id)
-                    }}
-                    title="فتح سجل العضو"
-                    className="truncate font-semibold underline-offset-4 hover:underline"
-                  >
-                    {member.name}
-                  </span>
+                  <span className="truncate font-semibold">{member.name}</span>
                 </span>
                 <span className="shrink-0 text-sm">{isPresent ? 'حاضر' : 'غائب'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onOpenHistory(member.id)}
-                aria-label={`سجل ${member.name}`}
-                title="سجل العضو"
-                className="flex w-11 shrink-0 items-center justify-center rounded-lg border border-stone-300 bg-white text-stone-600 hover:border-stone-500"
-              >
-                <ClockIcon />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setEditing(member)}
-                aria-label={`تعديل ${member.name}`}
-                title="تعديل الاسم"
-                className="flex w-11 shrink-0 items-center justify-center rounded-lg border border-stone-300 bg-white text-stone-600 hover:border-stone-500"
-              >
-                <PencilIcon />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setDeleteTarget(member)}
-                aria-label={`حذف ${member.name}`}
-                title="حذف العضو"
-                className="flex w-11 shrink-0 items-center justify-center rounded-lg border border-stone-300 bg-white text-red-600 hover:border-red-400"
-              >
-                <TrashIcon />
               </button>
             </li>
           )
@@ -249,30 +178,6 @@ export default function TodayView({
         onSubmit={onCreate}
       />
 
-      <MemberFormModal
-        open={Boolean(editing)}
-        mode="edit"
-        member={editing}
-        allMembers={allMembers}
-        onClose={() => setEditing(null)}
-        onSubmit={(name) => onRename(editing.id, name)}
-      />
-
-      <ConfirmDialog
-        open={Boolean(deleteTarget)}
-        title="حذف العضو"
-        message={
-          deleteTarget
-            ? `سيتم إخفاء «${deleteTarget.name}» من القائمة اليومية والبحث، مع الاحتفاظ بسجل حضوره. هل تريد المتابعة؟`
-            : ''
-        }
-        confirmLabel="حذف"
-        danger
-        busy={deleting}
-        onConfirm={confirmDelete}
-        onCancel={() => setDeleteTarget(null)}
-      />
-
       <ConfirmDialog
         open={Boolean(pendingCreate)}
         title="اسم مكرر"
@@ -289,70 +194,7 @@ export default function TodayView({
         onConfirm={() => runCreate(pendingCreate.name)}
         onCancel={() => setPendingCreate(null)}
       />
-
-      <RestoreMembersModal
-        open={restoreOpen}
-        members={inactiveMembers}
-        onClose={() => setRestoreOpen(false)}
-        onRestore={onRestore}
-      />
     </section>
   )
 }
 
-function ClockIcon() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="h-5 w-5"
-      aria-hidden="true"
-    >
-      <circle cx="12" cy="12" r="9" />
-      <path d="M12 7v5l3 2" />
-    </svg>
-  )
-}
-
-function PencilIcon() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="h-5 w-5"
-      aria-hidden="true"
-    >
-      <path d="M12 20h9" />
-      <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
-    </svg>
-  )
-}
-
-function TrashIcon() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="h-5 w-5"
-      aria-hidden="true"
-    >
-      <path d="M3 6h18" />
-      <path d="M8 6V4h8v2" />
-      <path d="M19 6l-1 14H6L5 6" />
-      <path d="M10 11v5" />
-      <path d="M14 11v5" />
-    </svg>
-  )
-}

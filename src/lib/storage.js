@@ -157,6 +157,15 @@ export async function setMemberActive(memberId, active) {
   return mapMember(data, 0)
 }
 
+export async function deleteMember(memberId) {
+  const { error } = await supabase
+    .from('members')
+    .delete()
+    .eq('id', Number(memberId))
+
+  if (error) throw new Error(SAVE_ERROR)
+}
+
 export function hasLegacyAttendance() {
   try {
     const raw = localStorage.getItem(LEGACY_ATTENDANCE_KEY)

@@ -67,7 +67,7 @@ export function weekStart(dateString = todayCairo()) {
 }
 
 export function weekDates(startDate) {
-  return Array.from({ length: 6 }, (_, index) => addDays(startDate, index))
+  return Array.from({ length: 7 }, (_, index) => addDays(startDate, index))
 }
 
 export function formatArabicDate(dateString) {

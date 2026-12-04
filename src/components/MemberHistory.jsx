@@ -71,7 +71,7 @@ export default function MemberHistory({
   const initialWeekStart = weekStart(today)
   const [preset, setPreset] = useState('week')
   const [start, setStart] = useState(initialWeekStart)
-  const [end, setEnd] = useState(addDays(initialWeekStart, 5))
+  const [end, setEnd] = useState(addDays(initialWeekStart, 6))
   const [query, setQuery] = useState('')
   const [byDate, setByDate] = useState({})
   const [loading, setLoading] = useState(true)
@@ -135,7 +135,7 @@ export default function MemberHistory({
     if (id === 'week') {
       const week = weekStart(today)
       setStart(week)
-      setEnd(addDays(week, 5))
+      setEnd(addDays(week, 6))
     } else if (id === 'last30') {
       setStart(addDays(today, -29))
       setEnd(today)
@@ -210,7 +210,7 @@ export default function MemberHistory({
         )}
 
         <p className="mt-2 text-xs text-stone-500">
-          الأسبوع من السبت إلى الخميس. الأيام التي لم يسجل فيها أحد لا تُحتسب في النسبة.
+          الأسبوع من السبت إلى الجمعة. الأيام التي لم يسجل فيها أحد لا تُحتسب في النسبة.
         </p>
       </div>
 
