@@ -56,6 +56,7 @@ npm run preview
 2. اختر `Vite` كـ Framework Preset.
 3. أمر البناء: `npm run build`، ومجلد الإخراج: `dist`.
 4. أضف متغيري البيئة `VITE_SUPABASE_URL` و`VITE_SUPABASE_ANON_KEY` في إعدادات المشروع، لكل من Production وPreview وDevelopment.
+   يدعم المشروع أيضًا الأسماء التي ينشئها تكامل Supabase مع Vercel: `SUPABASE_URL` و`SUPABASE_ANON_KEY`.
 5. أعد النشر (Redeploy) بعد أي تغيير على متغيرات البيئة.
 
 ينشر Vercel الموقع من الجذر `/` عند كل دفعة إلى المستودع.
