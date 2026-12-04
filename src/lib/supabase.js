@@ -10,4 +10,6 @@ const supabaseAnonKey = clean(import.meta.env.VITE_SUPABASE_ANON_KEY)
 
 export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey)
 
-export const supabase = createClient(supabaseUrl, supabaseAnonKey)
+export const supabase = isSupabaseConfigured
+  ? createClient(supabaseUrl, supabaseAnonKey)
+  : null
