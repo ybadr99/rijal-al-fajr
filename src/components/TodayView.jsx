@@ -3,6 +3,8 @@ import { MAX_NAME_LENGTH, collapseSpaces, normalizeArabic } from '../lib/arabic'
 import { formatArabicDate } from '../lib/dates'
 import ConfirmDialog from './ConfirmDialog'
 import EmptyState from './EmptyState'
+import MemberFormModal from './MemberFormModal'
+import Modal from './Modal'
 
 export default function TodayView({
   date,
@@ -13,6 +15,8 @@ export default function TodayView({
   attendanceCounts = {},
   onToggle,
   onCreate,
+  onRename,
+  onDelete,
   onClearQuery,
   legacyAvailable,
   migrating,
@@ -28,7 +32,54 @@ export default function TodayView({
   const [pendingCreate, setPendingCreate] = useState(null)
   const [creating, setCreating] = useState(false)
   const [nameError, setNameError] = useState('')
+  const [editing, setEditing] = useState(null)
+  const [menuMember, setMenuMember] = useState(null)
+  const [deleteTarget, setDeleteTarget] = useState(null)
+  const [deleting, setDeleting] = useState(false)
   const lastTapRef = useRef({ id: null, time: 0 })
+  const longPressTimerRef = useRef(null)
+  const longPressFiredRef = useRef(false)
+  const pressStartRef = useRef(null)
+
+  function clearLongPress() {
+    if (longPressTimerRef.current) {
+      clearTimeout(longPressTimerRef.current)
+      longPressTimerRef.current = null
+    }
+  }
+
+  function startLongPress(event, member) {
+    longPressFiredRef.current = false
+    pressStartRef.current = { x: event.clientX, y: event.clientY }
+    clearLongPress()
+      longPressTimerRef.current = setTimeout(() => {
+        longPressTimerRef.current = null
+        longPressFiredRef.current = true
+        navigator.vibrate?.(15)
+        setMenuMember(member)
+      }, 550)
+  }
+
+  function moveLongPress(event) {
+    const start = pressStartRef.current
+    if (!start) return
+    const dx = event.clientX - start.x
+    const dy = event.clientY - start.y
+    if (Math.hypot(dx, dy) > 10) clearLongPress()
+  }
+
+  function endLongPress() {
+    clearLongPress()
+    pressStartRef.current = null
+  }
+
+  function handleRowClick(memberId, isPresent) {
+    if (longPressFiredRef.current) {
+      longPressFiredRef.current = false
+      return
+    }
+    handleRowPress(memberId, isPresent)
+  }
 
   function handleRowPress(memberId, isPresent) {
     if (!isPresent) {
@@ -87,6 +138,19 @@ export default function TodayView({
     runCreate(searchName)
   }
 
+  async function confirmDelete() {
+    if (!deleteTarget) return
+    setDeleting(true)
+    try {
+      await onDelete(deleteTarget.id)
+    } catch {
+      /* App shows the error toast */
+    } finally {
+      setDeleting(false)
+      setDeleteTarget(null)
+    }
+  }
+
   return (
     <section className="mx-auto max-w-xl">
       <div className="mb-3 flex items-baseline justify-between gap-3">
@@ -128,7 +192,13 @@ export default function TodayView({
             <li key={member.id}>
               <button
                 type="button"
-                onClick={() => handleRowPress(member.id, isPresent)}
+                onClick={() => handleRowClick(member.id, isPresent)}
+                onPointerDown={(event) => startLongPress(event, member)}
+                onPointerMove={moveLongPress}
+                onPointerUp={endLongPress}
+                onPointerLeave={endLongPress}
+                onPointerCancel={endLongPress}
+                onContextMenu={(event) => event.preventDefault()}
                 aria-pressed={isPresent}
                 className={`member-row flex min-h-14 w-full select-none items-center gap-3 rounded-xl border px-3 py-2.5 text-right transition duration-150 active:scale-[0.98] ${
                   isPresent
@@ -206,6 +276,68 @@ export default function TodayView({
         busy={creating}
         onConfirm={() => runCreate(pendingCreate.name)}
         onCancel={() => setPendingCreate(null)}
+      />
+
+      <MemberFormModal
+        open={Boolean(editing)}
+        mode="edit"
+        member={editing}
+        allMembers={allMembers}
+        onClose={() => setEditing(null)}
+        onSubmit={(name) => onRename(editing.id, name)}
+      />
+
+      <Modal
+        open={Boolean(menuMember)}
+        title={menuMember?.name ?? ''}
+        onClose={() => setMenuMember(null)}
+      >
+        <div className="space-y-2">
+          <button
+            type="button"
+            onClick={() => {
+              const member = menuMember
+              setMenuMember(null)
+              setEditing(member)
+            }}
+            className="min-h-12 w-full rounded-xl border border-stone-300 bg-white px-4 py-2 font-bold text-stone-700 active:bg-stone-100"
+          >
+            تعديل الاسم
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const member = menuMember
+              setMenuMember(null)
+              setDeleteTarget(member)
+            }}
+            className="min-h-12 w-full rounded-xl bg-red-600 px-4 py-2 font-bold text-white active:bg-red-700"
+          >
+            حذف العضو
+          </button>
+          <button
+            type="button"
+            onClick={() => setMenuMember(null)}
+            className="min-h-11 w-full rounded-xl px-4 py-2 font-semibold text-stone-500 active:bg-stone-100"
+          >
+            إلغاء
+          </button>
+        </div>
+      </Modal>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="حذف العضو"
+        message={
+          deleteTarget
+            ? `سيتم حذف «${deleteTarget.name}» نهائيًا مع سجل حضوره، ولا يمكن التراجع. هل تريد المتابعة؟`
+            : ''
+        }
+        confirmLabel="حذف نهائي"
+        danger
+        busy={deleting}
+        onConfirm={confirmDelete}
+        onCancel={() => setDeleteTarget(null)}
       />
     </section>
   )
