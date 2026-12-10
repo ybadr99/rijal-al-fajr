@@ -14,11 +14,13 @@
 2. من `Project Settings` ثم `API` انسخ:
    - `Project URL` وضعه في `VITE_SUPABASE_URL`.
    - `anon public` key وضعه في `VITE_SUPABASE_ANON_KEY`.
-3. انسخ `.env.example` إلى `.env.local` واملأ القيمتين:
+3. انسخ `.env.example` إلى `.env.local` واملأ القيم:
 
 ```bash
 cp .env.example .env.local
 ```
+
+- `VITE_APP_PASSCODE` (اختياري): رمز دخول بسيط للتطبيق. اتركه فارغًا لتعطيله.
 
 4. افتح `SQL Editor` في Supabase وشغّل محتوى `supabase/schema.sql` بالكامل. هذا ينشئ جدولي `members` و`attendance`، ويفعّل Row Level Security مع سياسات تسمح لدور `anon` بالقراءة والكتابة (لأن التطبيق بلا تسجيل دخول).
 5. ثبّت الحزم ثم أضف الأعضاء مرة واحدة:

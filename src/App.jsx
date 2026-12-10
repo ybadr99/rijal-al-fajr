@@ -4,8 +4,10 @@ import EmptyState from './components/EmptyState'
 import MemberFormModal from './components/MemberFormModal'
 import MemberHistory from './components/MemberHistory'
 import MembersView from './components/MembersView'
+import PasscodeGate, { isUnlocked } from './components/PasscodeGate'
 import SkeletonRows from './components/Skeleton'
 import TodayView from './components/TodayView'
+import WeekView from './components/WeekView'
 import { useToast } from './lib/toast'
 import { collapseSpaces } from './lib/arabic'
 import { todayCairo } from './lib/dates'
@@ -27,6 +29,7 @@ const CONNECTION_ERROR = 'تعذر الاتصال بالخادم، تحقق من
 const SAVE_ERROR = 'تعذر الحفظ، حاول مرة أخرى'
 const SUPABASE_CONFIG_ERROR =
   'إعدادات Supabase غير موجودة. أضف VITE_SUPABASE_URL و VITE_SUPABASE_ANON_KEY في إعدادات Vercel ثم أعد النشر.'
+const APP_PASSCODE = String(import.meta.env.VITE_APP_PASSCODE ?? '').trim()
 
 function sortMembers(list) {
   return [...list].sort((a, b) => {
@@ -55,6 +58,7 @@ function SearchIcon() {
 
 function App() {
   const { showToast } = useToast()
+  const [unlocked, setUnlocked] = useState(() => isUnlocked(APP_PASSCODE))
   const [date, setDate] = useState(() => todayCairo())
   const [pinnedDate, setPinnedDate] = useState(false)
   const [members, setMembers] = useState([])
@@ -428,6 +432,10 @@ function App() {
 
   const isToday = date === todayCairo()
 
+  if (APP_PASSCODE && !unlocked) {
+    return <PasscodeGate expected={APP_PASSCODE} onUnlock={() => setUnlocked(true)} />
+  }
+
   if (!isSupabaseConfigured) {
     return (
       <main className="flex min-h-[100dvh] items-center justify-center bg-stone-50 px-4 text-stone-900">
@@ -539,6 +547,8 @@ function App() {
                   attendanceCounts={attendanceCounts}
                   onToggle={handleToggleToday}
                   onCreate={handleCreateMember}
+                  onRename={handleRenameMember}
+                  onDelete={handleDeleteMember}
                   onClearQuery={() => setQuery('')}
                   legacyAvailable={legacyAvailable}
                   migrating={migrating}
