@@ -10,30 +10,34 @@ import {
   weekStart,
 } from '../lib/dates'
 import { getAttendanceForRange, setAttendance } from '../lib/storage'
+import EmptyState from './EmptyState'
+import { useToast } from '../lib/toast'
 
 const LOAD_ERROR = 'تعذر تحميل سجل الأسبوع، تحقق من الاتصال وحاول مرة أخرى'
 const SAVE_ERROR = 'تعذر الحفظ، حاول مرة أخرى'
 
-export default function WeekView({ members, onOpenHistory }) {
+export default function WeekView({ members, query = '', onOpenHistory }) {
+  const { showToast } = useToast()
   const [start, setStart] = useState(() => weekStart(todayCairo()))
   const dates = useMemo(() => weekDates(start), [start])
   const end = dates[dates.length - 1]
   const [byDate, setByDate] = useState({})
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-  const [query, setQuery] = useState('')
+  const [loadError, setLoadError] = useState('')
+  const [reloadKey, setReloadKey] = useState(0)
+  const today = todayCairo()
 
   useEffect(() => {
     let cancelled = false
     setLoading(true)
-    setError('')
+    setLoadError('')
 
     getAttendanceForRange(start, end)
       .then((data) => {
         if (!cancelled) setByDate(data)
       })
       .catch(() => {
-        if (!cancelled) setError(LOAD_ERROR)
+        if (!cancelled) setLoadError(LOAD_ERROR)
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -42,7 +46,7 @@ export default function WeekView({ members, onOpenHistory }) {
     return () => {
       cancelled = true
     }
-  }, [start, end])
+  }, [start, end, reloadKey])
 
   const needle = normalizeArabic(query)
   const filtered = useMemo(() => {
@@ -64,7 +68,6 @@ export default function WeekView({ members, onOpenHistory }) {
 
   async function toggleCell(memberId, date) {
     const wasPresent = isPresent(memberId, date)
-    setError('')
 
     setByDate((current) => {
       const ids = current[date] ?? []
@@ -88,7 +91,10 @@ export default function WeekView({ members, onOpenHistory }) {
             : ids.filter((id) => id !== memberId),
         }
       })
-      setError(SAVE_ERROR)
+      showToast(SAVE_ERROR, {
+        type: 'error',
+        retry: () => toggleCell(memberId, date),
+      })
     }
   }
 
@@ -128,26 +134,35 @@ export default function WeekView({ members, onOpenHistory }) {
         </p>
       </div>
 
-      <input
-        type="search"
-        value={query}
-        onChange={(event) => setQuery(event.target.value)}
-        placeholder="ابحث عن عضو..."
-        className="no-print mb-3 min-h-12 w-full rounded-lg border border-stone-300 bg-white px-4 py-3 text-stone-900 outline-none focus:border-stone-500"
-      />
-
-      {error && (
-        <p className="no-print mb-3 rounded-lg bg-red-50 px-4 py-2 text-sm text-red-600">
-          {error}
-        </p>
-      )}
-
       {loading ? (
         <p className="py-8 text-center text-stone-500">جارٍ تحميل الأسبوع...</p>
+      ) : loadError ? (
+        <EmptyState
+          icon="cloud-off"
+          title="تعذر تحميل الأسبوع"
+          description={loadError}
+          action={
+            <button
+              type="button"
+              onClick={() => setReloadKey((key) => key + 1)}
+              className="min-h-12 w-full rounded-xl bg-green-700 px-4 py-2 font-bold text-white active:bg-green-800"
+            >
+              إعادة المحاولة
+            </button>
+          }
+        />
       ) : members.length === 0 ? (
-        <p className="py-8 text-center text-stone-500">لا يوجد أعضاء</p>
+        <EmptyState
+          icon="users"
+          title="لا يوجد أعضاء"
+          description="أضف أعضاء لتظهر مصفوفة الحضور الأسبوعية."
+        />
       ) : filtered.length === 0 ? (
-        <p className="py-8 text-center text-stone-500">لا يوجد عضو بهذا الاسم</p>
+        <EmptyState
+          icon="search"
+          title="لا يوجد عضو بهذا الاسم"
+          description="جرّب اسمًا آخر للعثور على العضو."
+        />
       ) : (
         <div className="week-print-area">
           <div className="print-only mb-4 text-center">
@@ -157,7 +172,7 @@ export default function WeekView({ members, onOpenHistory }) {
             </p>
           </div>
 
-          <div className="max-h-[70vh] overflow-auto rounded-lg border border-stone-300 bg-white">
+          <div className="max-h-[70vh] overflow-auto overscroll-x-contain rounded-lg border border-stone-300 bg-white [-webkit-overflow-scrolling:touch]">
             <table className="week-table w-full min-w-[760px] border-collapse text-sm">
               <thead className="sticky top-0 z-20 bg-stone-100">
                 <tr>
@@ -170,10 +185,16 @@ export default function WeekView({ members, onOpenHistory }) {
                   {dates.map((date) => (
                     <th
                       key={date}
-                      className="min-w-16 border-b border-r border-stone-200 px-1 py-2 text-center font-semibold"
+                      className={`min-w-14 border-b border-r border-stone-200 px-1 py-2 text-center font-semibold ${
+                        date === today ? 'bg-green-50 text-green-800' : ''
+                      }`}
                     >
                       <span className="block">{formatWeekday(date)}</span>
-                      <span className="block text-xs font-normal text-stone-500">
+                      <span
+                        className={`block text-xs font-normal ${
+                          date === today ? 'text-green-700' : 'text-stone-500'
+                        }`}
+                      >
                         {formatDayMonth(date)}
                       </span>
                     </th>
@@ -195,15 +216,21 @@ export default function WeekView({ members, onOpenHistory }) {
                         <button
                           type="button"
                           onClick={() => onOpenHistory(member.id)}
-                          className="min-h-10 w-full truncate text-right font-semibold text-stone-800 hover:underline"
+                          className="min-h-11 w-full truncate text-right font-semibold text-stone-800 hover:underline"
                         >
                           {member.name}
                         </button>
                       </td>
                       {dates.map((date) => {
                         const present = isPresent(member.id, date)
+                        const isTodayColumn = date === today
                         return (
-                          <td key={date} className="border-r border-stone-100 p-1 text-center">
+                          <td
+                            key={date}
+                            className={`border-r border-stone-100 p-1 text-center ${
+                              isTodayColumn ? 'bg-green-50/50' : ''
+                            }`}
+                          >
                             <button
                               type="button"
                               onClick={() => toggleCell(member.id, date)}
@@ -211,10 +238,12 @@ export default function WeekView({ members, onOpenHistory }) {
                               aria-label={`${member.name} – ${formatArabicDate(date)} – ${
                                 present ? 'حاضر' : 'غائب'
                               }`}
-                              className={`attendance-cell flex h-10 w-full min-w-12 items-center justify-center rounded-md text-lg font-bold ${
+                              className={`attendance-cell flex h-11 w-full min-w-11 items-center justify-center rounded-md text-lg font-bold transition ${
                                 present
-                                  ? 'attendance-present bg-green-100 text-green-800'
-                                  : 'text-stone-300 hover:bg-stone-100'
+                                  ? 'attendance-present bg-green-100 text-green-800 active:bg-green-200'
+                                  : isTodayColumn
+                                    ? 'text-stone-400 active:bg-green-100'
+                                    : 'text-stone-300 active:bg-stone-100'
                               }`}
                             >
                               {present ? '✓' : ''}

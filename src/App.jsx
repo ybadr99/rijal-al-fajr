@@ -1,14 +1,19 @@
 import { useEffect, useMemo, useState } from 'react'
+import BottomNav from './components/BottomNav'
+import EmptyState from './components/EmptyState'
+import MemberFormModal from './components/MemberFormModal'
 import MemberHistory from './components/MemberHistory'
 import MembersView from './components/MembersView'
+import SkeletonRows from './components/Skeleton'
 import TodayView from './components/TodayView'
-import WeekView from './components/WeekView'
+import { useToast } from './lib/toast'
 import { collapseSpaces } from './lib/arabic'
-import { formatArabicDate, todayCairo } from './lib/dates'
+import { todayCairo } from './lib/dates'
 import {
   createMember,
   deleteMember,
   getAllMembers,
+  getAttendanceCounts,
   getAttendanceForDate,
   hasLegacyAttendance,
   migrateLegacyAttendance,
@@ -23,13 +28,6 @@ const SAVE_ERROR = 'تعذر الحفظ، حاول مرة أخرى'
 const SUPABASE_CONFIG_ERROR =
   'إعدادات Supabase غير موجودة. أضف VITE_SUPABASE_URL و VITE_SUPABASE_ANON_KEY في إعدادات Vercel ثم أعد النشر.'
 
-const TABS = [
-  { id: 'today', label: 'اليوم' },
-  { id: 'week', label: 'الأسبوع' },
-  { id: 'members', label: 'الأعضاء' },
-  { id: 'history', label: 'سجل العضو' },
-]
-
 function sortMembers(list) {
   return [...list].sort((a, b) => {
     const order = (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0)
@@ -38,25 +36,66 @@ function sortMembers(list) {
   })
 }
 
+function SearchIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className="h-5 w-5"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <circle cx="11" cy="11" r="7" />
+      <path d="m20 20-3.5-3.5" />
+    </svg>
+  )
+}
+
 function App() {
+  const { showToast } = useToast()
   const [date, setDate] = useState(() => todayCairo())
+  const [pinnedDate, setPinnedDate] = useState(false)
   const [members, setMembers] = useState([])
   const [present, setPresent] = useState([])
+  const [attendanceCounts, setAttendanceCounts] = useState({})
   const [loading, setLoading] = useState(true)
   const [connectionError, setConnectionError] = useState('')
-  const [saveError, setSaveError] = useState('')
   const [legacyAvailable, setLegacyAvailable] = useState(false)
   const [migrating, setMigrating] = useState(false)
   const [activeTab, setActiveTab] = useState('today')
   const [historyMemberId, setHistoryMemberId] = useState(null)
+  const [query, setQuery] = useState('')
+  const [addOpen, setAddOpen] = useState(false)
+  const [reloadKey, setReloadKey] = useState(0)
+  const [online, setOnline] = useState(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine,
+  )
 
   useEffect(() => {
+    function handleOnline() {
+      setOnline(true)
+    }
+    function handleOffline() {
+      setOnline(false)
+    }
+    window.addEventListener('online', handleOnline)
+    window.addEventListener('offline', handleOffline)
+    return () => {
+      window.removeEventListener('online', handleOnline)
+      window.removeEventListener('offline', handleOffline)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (pinnedDate) return undefined
     const timer = setInterval(() => {
       const nextDate = todayCairo()
       setDate((current) => (current === nextDate ? current : nextDate))
     }, 30000)
     return () => clearInterval(timer)
-  }, [])
+  }, [pinnedDate])
 
   useEffect(() => {
     if (!isSupabaseConfigured) return
@@ -71,16 +110,18 @@ function App() {
 
     async function load() {
       setConnectionError('')
+      setLoading(true)
       try {
-        const [membersData, ids] = await Promise.all([
+        const [membersData, ids, counts] = await Promise.all([
           getAllMembers(),
           getAttendanceForDate(date),
+          getAttendanceCounts(),
         ])
         if (cancelled) return
         setMembers(sortMembers(membersData))
         setPresent(ids)
+        setAttendanceCounts(counts)
         setLegacyAvailable(hasLegacyAttendance())
-        console.log(`عدد الأعضاء: ${membersData.length}`)
       } catch {
         if (!cancelled) setConnectionError(CONNECTION_ERROR)
       } finally {
@@ -92,7 +133,7 @@ function App() {
     return () => {
       cancelled = true
     }
-  }, [date])
+  }, [date, reloadKey])
 
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) return
@@ -158,6 +199,12 @@ function App() {
             }
             return current.filter((memberId) => memberId !== id)
           })
+
+          getAttendanceCounts()
+            .then((counts) => setAttendanceCounts(counts))
+            .catch(() => {
+              /* keep the current counts if the refresh fails */
+            })
         },
       )
       .subscribe()
@@ -169,10 +216,20 @@ function App() {
 
   const activeMembers = useMemo(() => members.filter((member) => member.active), [members])
 
+  const activeIds = useMemo(
+    () => new Set(activeMembers.map((member) => member.id)),
+    [activeMembers],
+  )
+
+  const presentCount = useMemo(
+    () => present.filter((id) => activeIds.has(id)).length,
+    [present, activeIds],
+  )
+
   async function handleToggleToday(memberId) {
     const wasPresent = present.includes(memberId)
     const nextPresent = !wasPresent
-    setSaveError('')
+    navigator.vibrate?.(10)
     setPresent((current) =>
       nextPresent
         ? current.includes(memberId)
@@ -180,9 +237,16 @@ function App() {
           : [...current, memberId]
         : current.filter((id) => id !== memberId),
     )
+    setAttendanceCounts((current) => ({
+      ...current,
+      [memberId]: Math.max(0, (current[memberId] ?? 0) + (nextPresent ? 1 : -1)),
+    }))
 
     try {
       await setAttendance(memberId, date, nextPresent)
+      showToast(nextPresent ? 'تم تسجيل الحضور' : 'تم إلغاء الحضور', {
+        duration: 1200,
+      })
     } catch {
       setPresent((current) =>
         wasPresent
@@ -191,7 +255,14 @@ function App() {
             : [...current, memberId]
           : current.filter((id) => id !== memberId),
       )
-      setSaveError(SAVE_ERROR)
+      setAttendanceCounts((current) => ({
+        ...current,
+        [memberId]: Math.max(0, (current[memberId] ?? 0) + (nextPresent ? -1 : 1)),
+      }))
+      showToast(SAVE_ERROR, {
+        type: 'error',
+        retry: () => handleToggleToday(memberId),
+      })
     }
   }
 
@@ -202,7 +273,6 @@ function App() {
       Math.max(0, ...members.map((member) => Number(member.sortOrder) || 0)) + 1
     const tempMember = { id: tempId, name, sortOrder: tempSortOrder, active: true }
 
-    setSaveError('')
     setMembers((current) => sortMembers([...current, tempMember]))
 
     try {
@@ -213,10 +283,19 @@ function App() {
           created,
         ]),
       )
+      setAttendanceCounts((current) =>
+        current[created.id] == null
+          ? { ...current, [created.id]: 0 }
+          : current,
+      )
+      showToast('تمت إضافة العضو')
       return created
     } catch (error) {
       setMembers((current) => current.filter((member) => member.id !== tempId))
-      setSaveError(SAVE_ERROR)
+      showToast(SAVE_ERROR, {
+        type: 'error',
+        retry: () => handleCreateMember(name),
+      })
       throw error
     }
   }
@@ -226,7 +305,6 @@ function App() {
     const previous = members.find((member) => member.id === memberId)
     if (!previous) return
 
-    setSaveError('')
     setMembers((current) =>
       current.map((member) => (member.id === memberId ? { ...member, name } : member)),
     )
@@ -239,12 +317,16 @@ function App() {
           updated,
         ]),
       )
+      showToast('تم تحديث الاسم')
       return updated
     } catch (error) {
       setMembers((current) =>
         current.map((member) => (member.id === memberId ? previous : member)),
       )
-      setSaveError(SAVE_ERROR)
+      showToast(SAVE_ERROR, {
+        type: 'error',
+        retry: () => handleRenameMember(memberId, name),
+      })
       throw error
     }
   }
@@ -253,7 +335,6 @@ function App() {
     const previous = members.find((member) => member.id === memberId)
     if (!previous) return
 
-    setSaveError('')
     setMembers((current) =>
       current.map((member) =>
         member.id === memberId ? { ...member, active } : member,
@@ -268,12 +349,16 @@ function App() {
           updated,
         ]),
       )
+      showToast(active ? 'تم تفعيل العضو' : 'تم تعطيل العضو')
       return updated
     } catch (error) {
       setMembers((current) =>
         current.map((member) => (member.id === memberId ? previous : member)),
       )
-      setSaveError(SAVE_ERROR)
+      showToast(SAVE_ERROR, {
+        type: 'error',
+        retry: () => handleSetActive(memberId, active),
+      })
       throw error
     }
   }
@@ -281,32 +366,48 @@ function App() {
   async function handleDeleteMember(memberId) {
     const previous = members.find((member) => member.id === memberId)
     if (!previous) return
+    const previousCount = attendanceCounts[memberId]
 
-    setSaveError('')
     setMembers((current) => current.filter((member) => member.id !== memberId))
     setPresent((current) => current.filter((id) => id !== memberId))
+    setAttendanceCounts((current) => {
+      const next = { ...current }
+      delete next[memberId]
+      return next
+    })
 
     try {
       await deleteMember(memberId)
+      showToast('تم حذف العضو')
     } catch (error) {
       setMembers((current) => sortMembers([...current, previous]))
-      setSaveError(SAVE_ERROR)
+      setAttendanceCounts((current) =>
+        previousCount == null ? current : { ...current, [memberId]: previousCount },
+      )
+      showToast(SAVE_ERROR, {
+        type: 'error',
+        retry: () => handleDeleteMember(memberId),
+      })
       throw error
     }
   }
 
   async function handleMigrate() {
-    setSaveError('')
     setMigrating(true)
     try {
       const migrated = await migrateLegacyAttendance(activeMembers)
       if (migrated) {
-        const ids = await getAttendanceForDate(date)
+        const [ids, counts] = await Promise.all([
+          getAttendanceForDate(date),
+          getAttendanceCounts(),
+        ])
         setPresent(ids)
+        setAttendanceCounts(counts)
       }
       setLegacyAvailable(false)
+      showToast('تم ترحيل الحضور')
     } catch {
-      setSaveError(SAVE_ERROR)
+      showToast(SAVE_ERROR, { type: 'error', retry: handleMigrate })
     } finally {
       setMigrating(false)
     }
@@ -317,9 +418,22 @@ function App() {
     setActiveTab('history')
   }
 
+  function handleTabChange(tabId) {
+    setActiveTab(tabId)
+    setQuery('')
+  }
+
+  function handleDateChange(next) {
+    if (!next) return
+    setDate(next)
+    setPinnedDate(next !== todayCairo())
+  }
+
+  const isToday = date === todayCairo()
+
   if (!isSupabaseConfigured) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-stone-50 px-4 text-stone-900">
+      <main className="flex min-h-[100dvh] items-center justify-center bg-stone-50 px-4 text-stone-900">
         <p className="max-w-md text-center text-red-600" dir="rtl">
           {SUPABASE_CONFIG_ERROR}
         </p>
@@ -327,95 +441,165 @@ function App() {
     )
   }
 
-  if (loading) {
-    return (
-      <main className="flex min-h-screen items-center justify-center bg-stone-50 text-stone-900">
-        <p className="text-stone-500">جارٍ التحميل...</p>
-      </main>
-    )
-  }
-
-  if (connectionError) {
-    return (
-      <main className="flex min-h-screen items-center justify-center bg-stone-50 px-4 text-stone-900">
-        <p className="text-center text-red-600">{connectionError}</p>
-      </main>
-    )
-  }
-
   return (
-    <main className="min-h-screen bg-stone-50 text-stone-900">
-      <div className="mx-auto max-w-6xl px-4 py-6">
-        <header className="no-print mb-4 flex flex-wrap items-baseline justify-between gap-2">
-          <h1 className="text-3xl font-bold">رجال الفجر</h1>
-          <span className="text-sm text-stone-500">{formatArabicDate(date)}</span>
-        </header>
+    <div className="flex min-h-[100dvh] flex-col bg-stone-50 text-stone-900">
+      <header className="no-print pt-safe sticky top-0 z-40 border-b border-stone-200 bg-stone-50/95 backdrop-blur">
+        <div className="mx-auto w-full max-w-[640px] px-3 pb-2.5 pt-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <h1 className="truncate text-lg font-extrabold tracking-tight">
+                رجال الفجر
+              </h1>
+              <span className="shrink-0 rounded-full bg-green-100 px-2 py-0.5 text-xs font-bold text-green-800">
+                {presentCount} / {activeMembers.length}
+              </span>
+            </div>
 
-        <nav
-          aria-label="الأقسام"
-          className="no-print mb-4 grid grid-cols-4 gap-1 rounded-xl bg-stone-200 p-1"
+            <div className="flex shrink-0 items-center gap-1">
+              {!isToday && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPinnedDate(false)
+                    setDate(todayCairo())
+                  }}
+                  className="rounded-lg bg-green-700 px-2 py-1 text-xs font-bold text-white active:bg-green-800"
+                >
+                  اليوم
+                </button>
+              )}
+              <input
+                type="date"
+                value={date}
+                readOnly
+                tabIndex={-1}
+                aria-label="تاريخ الحضور"
+                className="pointer-events-none h-9 rounded-lg border border-stone-300 bg-white px-1.5 text-xs font-semibold text-stone-700 outline-none"
+              />
+            </div>
+          </div>
+
+          <label className="mt-2 flex h-11 items-center gap-2 rounded-xl border border-stone-300 bg-white px-3 focus-within:border-stone-500">
+            <span className="text-stone-400">
+              <SearchIcon />
+            </span>
+            <input
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="ابحث عن اسم..."
+              aria-label="ابحث عن اسم"
+              className="h-full min-w-0 flex-1 bg-transparent text-base text-stone-900 outline-none placeholder:text-stone-400"
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                aria-label="مسح البحث"
+                className="-me-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-lg text-stone-500 active:bg-stone-100"
+              >
+                ×
+              </button>
+            )}
+          </label>
+        </div>
+      </header>
+
+      <main className="flex-1">
+        <div className="mx-auto w-full max-w-[640px] px-3 pb-[calc(104px+env(safe-area-inset-bottom))] pt-3">
+          {!online && (
+            <div className="mb-3 rounded-lg bg-amber-100 px-3 py-2 text-center text-xs font-semibold text-amber-900">
+              لا يوجد اتصال، لن يتم الحفظ
+            </div>
+          )}
+
+          {loading ? (
+            <SkeletonRows />
+          ) : connectionError ? (
+            <EmptyState
+              icon="cloud-off"
+              title="تعذر الاتصال بالخادم"
+              description={connectionError}
+              action={
+                <button
+                  type="button"
+                  onClick={() => setReloadKey((key) => key + 1)}
+                  className="min-h-12 w-full rounded-xl bg-green-700 px-4 py-2 font-bold text-white active:bg-green-800"
+                >
+                  إعادة المحاولة
+                </button>
+              }
+            />
+          ) : (
+            <>
+              {activeTab === 'today' && (
+                <TodayView
+                  date={date}
+                  query={query}
+                  members={activeMembers}
+                  allMembers={members}
+                  present={present}
+                  attendanceCounts={attendanceCounts}
+                  onToggle={handleToggleToday}
+                  onCreate={handleCreateMember}
+                  onClearQuery={() => setQuery('')}
+                  legacyAvailable={legacyAvailable}
+                  migrating={migrating}
+                  onMigrate={handleMigrate}
+                />
+              )}
+
+              {activeTab === 'week' && (
+                <WeekView members={activeMembers} query={query} onOpenHistory={openHistory} />
+              )}
+
+              {activeTab === 'members' && (
+                <MembersView
+                  members={members}
+                  query={query}
+                  onRename={handleRenameMember}
+                  onSetActive={handleSetActive}
+                  onDelete={handleDeleteMember}
+                  onOpenHistory={openHistory}
+                />
+              )}
+
+              {activeTab === 'history' && (
+                <MemberHistory
+                  members={members}
+                  query={query}
+                  selectedMemberId={historyMemberId}
+                  onSelectMember={setHistoryMemberId}
+                  today={date}
+                />
+              )}
+            </>
+          )}
+        </div>
+      </main>
+
+      {!loading && !connectionError && (
+        <button
+          type="button"
+          onClick={() => setAddOpen(true)}
+          aria-label="إضافة عضو"
+          className="no-print fixed bottom-[calc(80px+env(safe-area-inset-bottom))] left-4 z-40 flex min-h-12 select-none items-center gap-1 rounded-full bg-green-700 px-4 font-bold text-white shadow-lg shadow-green-900/20 active:scale-95 active:bg-green-800"
         >
-          {TABS.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              aria-current={activeTab === tab.id ? 'page' : undefined}
-              className={`min-h-12 rounded-lg px-2 py-2 text-sm font-semibold transition ${
-                activeTab === tab.id
-                  ? 'bg-white text-stone-900 shadow-sm'
-                  : 'text-stone-600 hover:bg-stone-100'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </nav>
+          <span className="text-xl leading-none">＋</span>
+          عضو
+        </button>
+      )}
 
-        {saveError && (
-          <p className="no-print mb-4 rounded-lg bg-red-50 px-4 py-2 text-sm text-red-600">
-            {saveError}
-          </p>
-        )}
+      <BottomNav activeTab={activeTab} onChange={handleTabChange} />
 
-        {activeTab === 'today' && (
-          <TodayView
-            date={date}
-            members={activeMembers}
-            allMembers={members}
-            present={present}
-            onToggle={handleToggleToday}
-            onCreate={handleCreateMember}
-            legacyAvailable={legacyAvailable}
-            migrating={migrating}
-            onMigrate={handleMigrate}
-          />
-        )}
-
-        {activeTab === 'week' && (
-          <WeekView members={activeMembers} onOpenHistory={openHistory} />
-        )}
-
-        {activeTab === 'members' && (
-          <MembersView
-            members={members}
-            onRename={handleRenameMember}
-            onSetActive={handleSetActive}
-            onDelete={handleDeleteMember}
-            onOpenHistory={openHistory}
-          />
-        )}
-
-        {activeTab === 'history' && (
-          <MemberHistory
-            members={members}
-            selectedMemberId={historyMemberId}
-            onSelectMember={setHistoryMemberId}
-            today={date}
-          />
-        )}
-      </div>
-    </main>
+      <MemberFormModal
+        open={addOpen}
+        mode="add"
+        allMembers={members}
+        onClose={() => setAddOpen(false)}
+        onSubmit={handleCreateMember}
+      />
+    </div>
   )
 }
 

@@ -10,6 +10,7 @@ import {
   weekStart,
 } from '../lib/dates'
 import { getAttendanceForRange } from '../lib/storage'
+import EmptyState from './EmptyState'
 
 const LOAD_ERROR = 'تعذر تحميل السجل، تحقق من الاتصال وحاول مرة أخرى'
 
@@ -64,6 +65,7 @@ function buildStats(member, recordedDates, byDate) {
 
 export default function MemberHistory({
   members,
+  query = '',
   selectedMemberId,
   onSelectMember,
   today = todayCairo(),
@@ -72,11 +74,12 @@ export default function MemberHistory({
   const [preset, setPreset] = useState('week')
   const [start, setStart] = useState(initialWeekStart)
   const [end, setEnd] = useState(addDays(initialWeekStart, 6))
-  const [query, setQuery] = useState('')
   const [byDate, setByDate] = useState({})
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [reloadKey, setReloadKey] = useState(0)
   const [lowestFirst, setLowestFirst] = useState(false)
+  const [minAttendance, setMinAttendance] = useState('')
 
   useEffect(() => {
     let cancelled = false
@@ -97,7 +100,7 @@ export default function MemberHistory({
     return () => {
       cancelled = true
     }
-  }, [start, end])
+  }, [start, end, reloadKey])
 
   const datesInRange = useMemo(() => eachDate(start, end), [start, end])
   const recordedDates = useMemo(
@@ -122,9 +125,12 @@ export default function MemberHistory({
   }, [members, recordedDates, byDate, lowestFirst])
 
   const needle = normalizeArabic(query)
-  const visibleSummary = needle
-    ? summary.filter((item) => normalizeArabic(item.member.name).includes(needle))
-    : summary
+  const minAttendanceCount = Math.max(0, Number(minAttendance) || 0)
+  const visibleSummary = summary.filter((item) => {
+    if (needle && !normalizeArabic(item.member.name).includes(needle)) return false
+    if (minAttendanceCount > 0 && item.presentDays < minAttendanceCount) return false
+    return true
+  })
 
   const selected = selectedMemberId
     ? summary.find((item) => item.member.id === selectedMemberId)
@@ -209,16 +215,42 @@ export default function MemberHistory({
           </div>
         )}
 
+        <div className="mt-3">
+          <label className="text-sm font-semibold text-stone-700">
+            حد أدنى للحضور (أيام)
+            <input
+              type="number"
+              min="0"
+              inputMode="numeric"
+              value={minAttendance}
+              onChange={(event) => setMinAttendance(event.target.value)}
+              placeholder="مثال: 3"
+              className="mt-1 min-h-11 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 font-normal text-stone-900 outline-none focus:border-stone-500"
+            />
+          </label>
+        </div>
+
         <p className="mt-2 text-xs text-stone-500">
           الأسبوع من السبت إلى الجمعة. الأيام التي لم يسجل فيها أحد لا تُحتسب في النسبة.
         </p>
       </div>
 
-      {error && (
-        <p className="mb-4 rounded-lg bg-red-50 px-4 py-2 text-sm text-red-600">{error}</p>
-      )}
-
-      {selected ? (
+      {error ? (
+        <EmptyState
+          icon="cloud-off"
+          title="تعذر تحميل السجل"
+          description={error}
+          action={
+            <button
+              type="button"
+              onClick={() => setReloadKey((key) => key + 1)}
+              className="min-h-12 w-full rounded-xl bg-green-700 px-4 py-2 font-bold text-white active:bg-green-800"
+            >
+              إعادة المحاولة
+            </button>
+          }
+        />
+      ) : selected ? (
         <MemberDetails
           item={selected}
           datesInRange={datesInRange}
@@ -229,7 +261,14 @@ export default function MemberHistory({
       ) : (
         <div>
           <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <h3 className="text-lg font-bold">ملخص الأعضاء</h3>
+            <h3 className="text-lg font-bold">
+              ملخص الأعضاء
+              {!loading && (
+                <span className="me-2 text-sm font-semibold text-stone-500">
+                  ({visibleSummary.length})
+                </span>
+              )}
+            </h3>
             <button
               type="button"
               onClick={() => setLowestFirst((value) => !value)}
@@ -239,20 +278,20 @@ export default function MemberHistory({
             </button>
           </div>
 
-          <input
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="ابحث عن عضو..."
-            className="mb-3 min-h-12 w-full rounded-lg border border-stone-300 bg-white px-4 py-3 text-stone-900 outline-none focus:border-stone-500"
-          />
-
           {loading ? (
             <p className="py-8 text-center text-stone-500">جارٍ تحميل السجل...</p>
           ) : members.length === 0 ? (
-            <p className="py-8 text-center text-stone-500">لا يوجد أعضاء</p>
+            <EmptyState
+              icon="users"
+              title="لا يوجد أعضاء"
+              description="أضف أعضاء لعرض سجل الحضور."
+            />
           ) : visibleSummary.length === 0 ? (
-            <p className="py-8 text-center text-stone-500">لا يوجد عضو بهذا الاسم</p>
+            <EmptyState
+              icon="search"
+              title="لا يوجد عضو بهذا الاسم"
+              description="جرّب اسمًا آخر للعثور على العضو."
+            />
           ) : (
             <ul className="overflow-hidden rounded-xl border border-stone-200 bg-white">
               {visibleSummary.map((item) => (

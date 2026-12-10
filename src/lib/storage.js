@@ -67,6 +67,34 @@ export async function getAttendanceForDate(date) {
   return data.map((row) => String(row.member_id))
 }
 
+export async function getAttendanceCounts() {
+  const counts = {}
+  const pageSize = 1000
+  let from = 0
+
+  while (true) {
+    const { data, error } = await supabase
+      .from('attendance')
+      .select('member_id')
+      .eq('present', true)
+      .order('member_id', { ascending: true })
+      .order('date', { ascending: true })
+      .range(from, from + pageSize - 1)
+
+    if (error) throw error
+    if (data.length === 0) break
+
+    for (const row of data) {
+      const id = String(row.member_id)
+      counts[id] = (counts[id] ?? 0) + 1
+    }
+
+    from += data.length
+  }
+
+  return counts
+}
+
 export async function getAttendanceForRange(startDate, endDate) {
   const { data, error } = await supabase
     .from('attendance')

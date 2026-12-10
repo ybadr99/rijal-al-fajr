@@ -29,7 +29,7 @@ export default function ConfirmDialog({
           type="button"
           onClick={onCancel}
           disabled={busy}
-          className="min-h-12 flex-1 rounded-lg border border-stone-300 bg-white px-4 py-2 font-semibold text-stone-700 disabled:opacity-50"
+          className="min-h-12 flex-1 rounded-xl border border-stone-300 bg-white px-4 py-2 font-bold text-stone-700 active:bg-stone-100 disabled:opacity-50"
         >
           {cancelLabel}
         </button>
@@ -37,8 +37,8 @@ export default function ConfirmDialog({
           type="button"
           onClick={onConfirm}
           disabled={busy}
-          className={`min-h-12 flex-1 rounded-lg px-4 py-2 font-semibold text-white disabled:opacity-50 ${
-            danger ? 'bg-red-600 hover:bg-red-700' : 'bg-green-700 hover:bg-green-800'
+          className={`min-h-12 flex-1 rounded-xl px-4 py-2 font-bold text-white active:scale-[0.99] disabled:opacity-50 ${
+            danger ? 'bg-red-600 active:bg-red-700' : 'bg-green-700 active:bg-green-800'
           }`}
         >
           {busy ? 'جارٍ...' : confirmLabel}

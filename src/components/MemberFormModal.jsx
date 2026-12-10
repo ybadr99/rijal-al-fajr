@@ -89,18 +89,17 @@ export default function MemberFormModal({
             setDuplicates([])
           }}
           placeholder="اكتب اسم العضو"
-          className="min-h-12 w-full rounded-lg border border-stone-300 bg-white px-4 py-2 text-stone-900 outline-none focus:border-stone-500"
+          className="min-h-12 w-full rounded-xl border border-stone-300 bg-white px-4 py-2 text-base text-stone-900 outline-none focus:border-stone-500"
         />
-        <div className="mt-1 text-left text-xs text-stone-500">
-          {name.length}/{MAX_NAME_LENGTH}
+        <div className="mt-1 flex items-center justify-between gap-2 text-xs">
+          <span className="text-red-600">{error}</span>
+          <span className="text-stone-500">
+            {name.length}/{MAX_NAME_LENGTH}
+          </span>
         </div>
 
-        {error && (
-          <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{error}</p>
-        )}
-
         {warningVisible && (
-          <div className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          <div className="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">
             <p className="font-semibold">هذا الاسم موجود بالفعل، هل تريد إضافته على أي حال؟</p>
             <ul className="mt-2 list-inside list-disc">
               {duplicates.map((item) => (
@@ -113,21 +112,21 @@ export default function MemberFormModal({
           </div>
         )}
 
-        <div className="mt-6 flex gap-2">
+        <div className="mt-6 space-y-2">
+          <button
+            type="submit"
+            disabled={submitting}
+            className="min-h-12 w-full rounded-xl bg-green-700 px-4 py-2 font-bold text-white active:bg-green-800 disabled:opacity-50"
+          >
+            {submitting ? 'جارٍ الحفظ...' : warningVisible ? 'إضافة على أي حال' : 'حفظ'}
+          </button>
           <button
             type="button"
             onClick={onClose}
             disabled={submitting}
-            className="min-h-12 flex-1 rounded-lg border border-stone-300 bg-white px-4 py-2 font-semibold text-stone-700 disabled:opacity-50"
+            className="min-h-11 w-full rounded-xl px-4 py-2 font-semibold text-stone-500 active:bg-stone-100 disabled:opacity-50"
           >
             إلغاء
-          </button>
-          <button
-            type="submit"
-            disabled={submitting}
-            className="min-h-12 flex-1 rounded-lg bg-green-700 px-4 py-2 font-semibold text-white hover:bg-green-800 disabled:opacity-50"
-          >
-            {submitting ? 'جارٍ الحفظ...' : warningVisible ? 'إضافة على أي حال' : 'حفظ'}
           </button>
         </div>
       </form>
