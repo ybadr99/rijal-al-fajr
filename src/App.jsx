@@ -244,9 +244,6 @@ function App() {
 
     try {
       await setAttendance(memberId, date, nextPresent)
-      showToast(nextPresent ? 'تم تسجيل الحضور' : 'تم إلغاء الحضور', {
-        duration: 1200,
-      })
     } catch {
       setPresent((current) =>
         wasPresent

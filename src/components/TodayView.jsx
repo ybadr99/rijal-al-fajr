@@ -169,7 +169,7 @@ export default function TodayView({
                     isPresent ? 'text-white/90' : 'text-stone-400'
                   }`}
                 >
-                  {isPresent ? 'اضغط مرتين للإلغاء' : 'غائب'}
+                  {isPresent ? 'حاضر' : 'غائب'}
                 </span>
               </button>
             </li>
