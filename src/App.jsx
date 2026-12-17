@@ -5,6 +5,7 @@ import MemberFormModal from './components/MemberFormModal'
 import MemberHistory from './components/MemberHistory'
 import MembersView from './components/MembersView'
 import PasscodeGate, { isUnlocked } from './components/PasscodeGate'
+import RewardsView from './components/RewardsView'
 import SkeletonRows from './components/Skeleton'
 import TodayView from './components/TodayView'
 import WeekView from './components/WeekView'
@@ -22,6 +23,7 @@ import {
   renameMember,
   setAttendance,
   setMemberActive,
+  setMemberRewardClaimed,
 } from './lib/storage'
 import { isSupabaseConfigured, supabase } from './lib/supabase'
 
@@ -167,6 +169,8 @@ function App() {
               name: row.name,
               sortOrder: row.sort_order ?? existing?.sortOrder ?? current.length + 1,
               active: row.active !== false,
+              rewardClaimed:
+                row.reward_claimed === true || existing?.rewardClaimed === true,
             }
             return sortMembers([
               ...current.filter((member) => member.id !== incoming.id),
@@ -359,6 +363,38 @@ function App() {
       showToast(SAVE_ERROR, {
         type: 'error',
         retry: () => handleSetActive(memberId, active),
+      })
+      throw error
+    }
+  }
+
+  async function handleSetRewardClaimed(memberId, claimed) {
+    const previous = members.find((member) => member.id === memberId)
+    if (!previous) return
+
+    setMembers((current) =>
+      current.map((member) =>
+        member.id === memberId ? { ...member, rewardClaimed: claimed } : member,
+      ),
+    )
+
+    try {
+      const updated = await setMemberRewardClaimed(memberId, claimed)
+      setMembers((current) =>
+        sortMembers([
+          ...current.filter((member) => member.id !== memberId),
+          updated,
+        ]),
+      )
+      showToast(claimed ? 'تم تسجيل استلام الجائزة' : 'تم إلغاء علامة الاستلام')
+      return updated
+    } catch (error) {
+      setMembers((current) =>
+        current.map((member) => (member.id === memberId ? previous : member)),
+      )
+      showToast(SAVE_ERROR, {
+        type: 'error',
+        retry: () => handleSetRewardClaimed(memberId, claimed),
       })
       throw error
     }
@@ -568,6 +604,14 @@ function App() {
                   onSetActive={handleSetActive}
                   onDelete={handleDeleteMember}
                   onOpenHistory={openHistory}
+                />
+              )}
+
+              {activeTab === 'rewards' && (
+                <RewardsView
+                  members={activeMembers}
+                  attendanceCounts={attendanceCounts}
+                  onToggleClaimed={handleSetRewardClaimed}
                 />
               )}
 

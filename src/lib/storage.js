@@ -4,7 +4,7 @@ import { supabase } from './supabase'
 const SAVE_ERROR = 'تعذر الحفظ، حاول مرة أخرى'
 const LEGACY_MEMBERS_KEY = 'rijal-al-fajr:members'
 const LEGACY_ATTENDANCE_KEY = 'rijal-al-fajr:attendance'
-const MEMBER_COLUMNS = 'id, name, sort_order, active'
+const MEMBER_COLUMNS = 'id, name, sort_order, active, reward_claimed'
 
 function mapMember(row, index) {
   return {
@@ -12,6 +12,7 @@ function mapMember(row, index) {
     name: row.name,
     sortOrder: row.sort_order ?? index + 1,
     active: row.active !== false,
+    rewardClaimed: row.reward_claimed === true,
   }
 }
 
@@ -28,8 +29,8 @@ async function fetchMembers(activeOnly) {
 
   const { data, error } = await query
 
-  // Older/partial schemas may not have sort_order/active yet. Fall back to
-  // the insertion order (id) so the app keeps working.
+  // Older/partial schemas may not have sort_order/active/reward_claimed yet. Fall back
+  // to the insertion order (id) so the app keeps working.
   if (error) {
     const fallback = await supabase
       .from('members')
@@ -41,6 +42,7 @@ async function fetchMembers(activeOnly) {
       name: row.name,
       sortOrder: index + 1,
       active: true,
+      rewardClaimed: false,
     }))
   }
 
@@ -182,6 +184,28 @@ export async function setMemberActive(memberId, active) {
     .single()
 
   if (error) throw new Error(SAVE_ERROR)
+  return mapMember(data, 0)
+}
+
+export async function setMemberRewardClaimed(memberId, claimed) {
+  const { data, error } = await supabase
+    .from('members')
+    .update({ reward_claimed: claimed })
+    .eq('id', Number(memberId))
+    .select(MEMBER_COLUMNS)
+    .single()
+
+  // Backward compatible with schemas that don't have reward_claimed yet.
+  if (error) {
+    const fallback = await supabase
+      .from('members')
+      .select(MEMBER_COLUMNS)
+      .eq('id', Number(memberId))
+      .single()
+    if (fallback.error) throw new Error(SAVE_ERROR)
+    return { ...mapMember(fallback.data, 0), rewardClaimed: claimed }
+  }
+
   return mapMember(data, 0)
 }
 
