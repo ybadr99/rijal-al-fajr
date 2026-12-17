@@ -22,6 +22,21 @@ const ITEMS = [
     ),
   },
   {
+    id: 'rewards',
+    label: 'الجوائز',
+    icon: (
+      <>
+        <path d="M7 4h10v3a5 5 0 0 1-10 0V4Z" />
+        <path d="M7 7H5a2 2 0 0 0 0 4h2.2" />
+        <path d="M17 7h2a2 2 0 0 1 0 4h-2.2" />
+        <path d="M10 12v3" />
+        <path d="M14 12v3" />
+        <path d="M8 20h8" />
+        <path d="M9 15h6v5H9z" />
+      </>
+    ),
+  },
+  {
     id: 'history',
     label: 'السجل',
     icon: (
@@ -37,7 +52,7 @@ const ITEMS = [
 export default function BottomNav({ activeTab, onChange }) {
   return (
     <nav className="pb-safe fixed inset-x-0 bottom-0 z-50 border-t border-stone-200 bg-white/95 backdrop-blur">
-      <div className="mx-auto grid max-w-[640px] grid-cols-3">
+      <div className="mx-auto grid max-w-[640px] grid-cols-4">
         {ITEMS.map((item) => {
           const active = activeTab === item.id
           return (

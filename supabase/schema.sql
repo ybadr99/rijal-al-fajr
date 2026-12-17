@@ -9,8 +9,12 @@ create table members (
   name text not null,
   sort_order int not null,
   active boolean not null default true,
+  reward_claimed boolean not null default false,
   created_at timestamptz not null default now()
 );
+
+-- Existing databases:
+-- alter table members add column if not exists reward_claimed boolean not null default false;
 
 create table attendance (
   member_id bigint not null references members(id) on delete cascade,
