@@ -9,7 +9,8 @@ import {
   todayCairo,
   weekStart,
 } from '../lib/dates'
-import { getAttendanceForRange } from '../lib/storage'
+import { getJoinDate } from '../lib/attendance'
+import { getAttendanceForRange, getFirstPresentDates } from '../lib/storage'
 import EmptyState from './EmptyState'
 
 const LOAD_ERROR = 'تعذر تحميل السجل، تحقق من الاتصال وحاول مرة أخرى'
@@ -21,20 +22,23 @@ const PRESETS = [
   { id: 'custom', label: 'نطاق مخصص' },
 ]
 
-function buildStats(member, recordedDates, byDate) {
-  const presentDates = recordedDates.filter((date) =>
+function buildStats(member, recordedDates, byDate, joinDate) {
+  const eligibleDates = joinDate
+    ? recordedDates.filter((date) => date >= joinDate)
+    : recordedDates
+  const presentDates = eligibleDates.filter((date) =>
     (byDate[date] ?? []).includes(member.id),
   )
   const presentDays = presentDates.length
-  const absentDays = recordedDates.length - presentDays
+  const absentDays = eligibleDates.length - presentDays
   const percentage =
-    recordedDates.length === 0
+    eligibleDates.length === 0
       ? null
-      : Math.round((presentDays / recordedDates.length) * 100)
+      : Math.round((presentDays / eligibleDates.length) * 100)
 
   let longestStreak = 0
   let run = 0
-  for (const date of recordedDates) {
+  for (const date of eligibleDates) {
     if ((byDate[date] ?? []).includes(member.id)) {
       run += 1
       if (run > longestStreak) longestStreak = run
@@ -44,8 +48,8 @@ function buildStats(member, recordedDates, byDate) {
   }
 
   let currentStreak = 0
-  for (let index = recordedDates.length - 1; index >= 0; index -= 1) {
-    if ((byDate[recordedDates[index]] ?? []).includes(member.id)) {
+  for (let index = eligibleDates.length - 1; index >= 0; index -= 1) {
+    if ((byDate[eligibleDates[index]] ?? []).includes(member.id)) {
       currentStreak += 1
     } else {
       break
@@ -75,6 +79,7 @@ export default function MemberHistory({
   const [start, setStart] = useState(initialWeekStart)
   const [end, setEnd] = useState(addDays(initialWeekStart, 6))
   const [byDate, setByDate] = useState({})
+  const [firstPresentDates, setFirstPresentDates] = useState({})
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [reloadKey, setReloadKey] = useState(0)
@@ -86,9 +91,12 @@ export default function MemberHistory({
     setLoading(true)
     setError('')
 
-    getAttendanceForRange(start, end)
-      .then((data) => {
-        if (!cancelled) setByDate(data)
+    Promise.all([getAttendanceForRange(start, end), getFirstPresentDates()])
+      .then(([rangeData, firstPresent]) => {
+        if (!cancelled) {
+          setByDate(rangeData)
+          setFirstPresentDates(firstPresent)
+        }
       })
       .catch(() => {
         if (!cancelled) setError(LOAD_ERROR)
@@ -110,7 +118,14 @@ export default function MemberHistory({
 
   const summary = useMemo(() => {
     return members
-      .map((member) => buildStats(member, recordedDates, byDate))
+      .map((member) =>
+        buildStats(
+          member,
+          recordedDates,
+          byDate,
+          getJoinDate(member, firstPresentDates),
+        ),
+      )
       .sort((a, b) => {
         if (a.percentage === null && b.percentage === null) {
           return a.member.sortOrder - b.member.sortOrder
@@ -122,7 +137,7 @@ export default function MemberHistory({
           : b.percentage - a.percentage
         return diff || a.member.sortOrder - b.member.sortOrder
       })
-  }, [members, recordedDates, byDate, lowestFirst])
+  }, [members, recordedDates, byDate, firstPresentDates, lowestFirst])
 
   const needle = normalizeArabic(query)
   const minAttendanceCount = Math.max(0, Number(minAttendance) || 0)

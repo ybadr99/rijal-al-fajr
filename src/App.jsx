@@ -10,14 +10,15 @@ import SkeletonRows from './components/Skeleton'
 import TodayView from './components/TodayView'
 import WeekView from './components/WeekView'
 import { useToast } from './lib/toast'
+import { getAbsenceCounts } from './lib/attendance'
 import { collapseSpaces } from './lib/arabic'
 import { todayCairo } from './lib/dates'
 import {
   createMember,
   deleteMember,
   getAllMembers,
-  getAttendanceCounts,
   getAttendanceForDate,
+  getAttendanceSummary,
   hasLegacyAttendance,
   migrateLegacyAttendance,
   renameMember,
@@ -66,6 +67,9 @@ function App() {
   const [members, setMembers] = useState([])
   const [present, setPresent] = useState([])
   const [attendanceCounts, setAttendanceCounts] = useState({})
+  const [recordedDates, setRecordedDates] = useState([])
+  const [firstPresentDates, setFirstPresentDates] = useState({})
+  const [presentDatesByMember, setPresentDatesByMember] = useState({})
   const [loading, setLoading] = useState(true)
   const [connectionError, setConnectionError] = useState('')
   const [legacyAvailable, setLegacyAvailable] = useState(false)
@@ -118,15 +122,18 @@ function App() {
       setConnectionError('')
       setLoading(true)
       try {
-        const [membersData, ids, counts] = await Promise.all([
+        const [membersData, ids, summary] = await Promise.all([
           getAllMembers(),
           getAttendanceForDate(date),
-          getAttendanceCounts(),
+          getAttendanceSummary(),
         ])
         if (cancelled) return
         setMembers(sortMembers(membersData))
         setPresent(ids)
-        setAttendanceCounts(counts)
+        setAttendanceCounts(summary.counts)
+        setRecordedDates(summary.recordedDates)
+        setFirstPresentDates(summary.firstPresentDates)
+        setPresentDatesByMember(summary.presentDatesByMember)
         setLegacyAvailable(hasLegacyAttendance())
       } catch {
         if (!cancelled) setConnectionError(CONNECTION_ERROR)
@@ -171,6 +178,7 @@ function App() {
               active: row.active !== false,
               rewardClaimed:
                 row.reward_claimed === true || existing?.rewardClaimed === true,
+              createdAt: row.created_at ?? existing?.createdAt ?? null,
             }
             return sortMembers([
               ...current.filter((member) => member.id !== incoming.id),
@@ -208,8 +216,13 @@ function App() {
             return current.filter((memberId) => memberId !== id)
           })
 
-          getAttendanceCounts()
-            .then((counts) => setAttendanceCounts(counts))
+          getAttendanceSummary()
+            .then((summary) => {
+              setAttendanceCounts(summary.counts)
+              setRecordedDates(summary.recordedDates)
+              setFirstPresentDates(summary.firstPresentDates)
+              setPresentDatesByMember(summary.presentDatesByMember)
+            })
             .catch(() => {
               /* keep the current counts if the refresh fails */
             })
@@ -234,9 +247,24 @@ function App() {
     [present, activeIds],
   )
 
+  const absenceCounts = useMemo(
+    () =>
+      getAbsenceCounts(
+        members,
+        recordedDates,
+        presentDatesByMember,
+        firstPresentDates,
+      ),
+    [members, recordedDates, presentDatesByMember, firstPresentDates],
+  )
+
   async function handleToggleToday(memberId) {
     const wasPresent = present.includes(memberId)
     const nextPresent = !wasPresent
+    const hadOtherPresent = present.some((id) => id !== memberId)
+    const previousDates = recordedDates
+    const previousFirstPresent = firstPresentDates
+    const previousPresentDatesByMember = presentDatesByMember
     navigator.vibrate?.(10)
     setPresent((current) =>
       nextPresent
@@ -249,6 +277,30 @@ function App() {
       ...current,
       [memberId]: Math.max(0, (current[memberId] ?? 0) + (nextPresent ? 1 : -1)),
     }))
+    setRecordedDates((current) => {
+      if (nextPresent) {
+        return current.includes(date) ? current : [...current, date].sort()
+      }
+      return hadOtherPresent ? current : current.filter((day) => day !== date)
+    })
+    setPresentDatesByMember((current) => {
+      const dates = current[memberId] ?? []
+      return {
+        ...current,
+        [memberId]: nextPresent
+          ? dates.includes(date)
+            ? dates
+            : [...dates, date].sort()
+          : dates.filter((day) => day !== date),
+      }
+    })
+    if (nextPresent) {
+      setFirstPresentDates((current) =>
+        current[memberId] && current[memberId] <= date
+          ? current
+          : { ...current, [memberId]: date },
+      )
+    }
 
     try {
       await setAttendance(memberId, date, nextPresent)
@@ -264,6 +316,9 @@ function App() {
         ...current,
         [memberId]: Math.max(0, (current[memberId] ?? 0) + (nextPresent ? -1 : 1)),
       }))
+      setRecordedDates(previousDates)
+      setFirstPresentDates(previousFirstPresent)
+      setPresentDatesByMember(previousPresentDatesByMember)
       showToast(SAVE_ERROR, {
         type: 'error',
         retry: () => handleToggleToday(memberId),
@@ -276,7 +331,13 @@ function App() {
     const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2)}`
     const tempSortOrder =
       Math.max(0, ...members.map((member) => Number(member.sortOrder) || 0)) + 1
-    const tempMember = { id: tempId, name, sortOrder: tempSortOrder, active: true }
+    const tempMember = {
+      id: tempId,
+      name,
+      sortOrder: tempSortOrder,
+      active: true,
+      createdAt: date,
+    }
 
     setMembers((current) => sortMembers([...current, tempMember]))
 
@@ -404,10 +465,22 @@ function App() {
     const previous = members.find((member) => member.id === memberId)
     if (!previous) return
     const previousCount = attendanceCounts[memberId]
+    const previousFirstPresent = firstPresentDates[memberId]
+    const previousPresentDates = presentDatesByMember[memberId]
 
     setMembers((current) => current.filter((member) => member.id !== memberId))
     setPresent((current) => current.filter((id) => id !== memberId))
     setAttendanceCounts((current) => {
+      const next = { ...current }
+      delete next[memberId]
+      return next
+    })
+    setFirstPresentDates((current) => {
+      const next = { ...current }
+      delete next[memberId]
+      return next
+    })
+    setPresentDatesByMember((current) => {
       const next = { ...current }
       delete next[memberId]
       return next
@@ -421,6 +494,18 @@ function App() {
       setAttendanceCounts((current) =>
         previousCount == null ? current : { ...current, [memberId]: previousCount },
       )
+      if (previousFirstPresent != null) {
+        setFirstPresentDates((current) => ({
+          ...current,
+          [memberId]: previousFirstPresent,
+        }))
+      }
+      if (previousPresentDates != null) {
+        setPresentDatesByMember((current) => ({
+          ...current,
+          [memberId]: previousPresentDates,
+        }))
+      }
       showToast(SAVE_ERROR, {
         type: 'error',
         retry: () => handleDeleteMember(memberId),
@@ -434,12 +519,15 @@ function App() {
     try {
       const migrated = await migrateLegacyAttendance(activeMembers)
       if (migrated) {
-        const [ids, counts] = await Promise.all([
+        const [ids, summary] = await Promise.all([
           getAttendanceForDate(date),
-          getAttendanceCounts(),
+          getAttendanceSummary(),
         ])
         setPresent(ids)
-        setAttendanceCounts(counts)
+        setAttendanceCounts(summary.counts)
+        setRecordedDates(summary.recordedDates)
+        setFirstPresentDates(summary.firstPresentDates)
+        setPresentDatesByMember(summary.presentDatesByMember)
       }
       setLegacyAvailable(false)
       showToast('تم ترحيل الحضور')
@@ -581,6 +669,7 @@ function App() {
                   allMembers={members}
                   present={present}
                   attendanceCounts={attendanceCounts}
+                  absenceCounts={absenceCounts}
                   onToggle={handleToggleToday}
                   onCreate={handleCreateMember}
                   onRename={handleRenameMember}

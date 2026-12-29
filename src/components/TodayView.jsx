@@ -13,6 +13,7 @@ export default function TodayView({
   allMembers,
   present,
   attendanceCounts = {},
+  absenceCounts = {},
   onToggle,
   onCreate,
   onRename,
@@ -188,6 +189,7 @@ export default function TodayView({
         {filtered.map((member, index) => {
           const isPresent = present.includes(member.id)
           const attendanceDays = attendanceCounts[member.id] ?? 0
+          const absenceDays = absenceCounts[member.id] ?? 0
           return (
             <li key={member.id}>
               <button
@@ -222,16 +224,29 @@ export default function TodayView({
                   <span className="truncate text-[17px] font-semibold leading-6">
                     {member.name}
                   </span>
-                  <span
-                    title="إجمالي أيام الحضور"
-                    aria-label={`إجمالي أيام الحضور: ${attendanceDays}`}
-                    className={`shrink-0 rounded-full px-1.5 py-0.5 text-[11px] font-bold ${
-                      isPresent
-                        ? 'bg-white/20 text-white'
-                        : 'bg-stone-100 text-stone-500'
-                    }`}
-                  >
-                    {attendanceDays} يوم
+                  <span className="flex shrink-0 items-center gap-1">
+                    <span
+                      title="إجمالي أيام الحضور"
+                      aria-label={`إجمالي أيام الحضور: ${attendanceDays}`}
+                      className={`rounded-full px-1.5 py-0.5 text-[11px] font-bold ${
+                        isPresent
+                          ? 'bg-white/20 text-white'
+                          : 'bg-stone-100 text-stone-500'
+                      }`}
+                    >
+                      {attendanceDays} يوم
+                    </span>
+                    <span
+                      title="إجمالي أيام الغياب"
+                      aria-label={`إجمالي أيام الغياب: ${absenceDays}`}
+                      className={`rounded-full px-1.5 py-0.5 text-[11px] font-bold ${
+                        isPresent
+                          ? 'bg-white/20 text-white'
+                          : 'bg-red-50 text-red-600'
+                      }`}
+                    >
+                      {absenceDays} غ
+                    </span>
                   </span>
                 </span>
                 <span

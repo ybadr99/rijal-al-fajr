@@ -4,7 +4,8 @@ import { supabase } from './supabase'
 const SAVE_ERROR = 'تعذر الحفظ، حاول مرة أخرى'
 const LEGACY_MEMBERS_KEY = 'rijal-al-fajr:members'
 const LEGACY_ATTENDANCE_KEY = 'rijal-al-fajr:attendance'
-const MEMBER_COLUMNS = 'id, name, sort_order, active, reward_claimed'
+const MEMBER_COLUMNS = 'id, name, sort_order, active, reward_claimed, created_at'
+const LEGACY_MEMBER_COLUMNS = 'id, name, sort_order, active'
 
 function mapMember(row, index) {
   return {
@@ -13,6 +14,7 @@ function mapMember(row, index) {
     sortOrder: row.sort_order ?? index + 1,
     active: row.active !== false,
     rewardClaimed: row.reward_claimed === true,
+    createdAt: row.created_at ?? null,
   }
 }
 
@@ -43,6 +45,7 @@ async function fetchMembers(activeOnly) {
       sortOrder: index + 1,
       active: true,
       rewardClaimed: false,
+      createdAt: null,
     }))
   }
 
@@ -98,21 +101,80 @@ export async function getAttendanceCounts() {
 }
 
 export async function getAttendanceForRange(startDate, endDate) {
-  const { data, error } = await supabase
-    .from('attendance')
-    .select('member_id, date, present')
-    .gte('date', startDate)
-    .lte('date', endDate)
-
-  if (error) throw error
-
   const byDate = {}
-  for (const row of data) {
-    if (!row.present) continue
-    if (!byDate[row.date]) byDate[row.date] = []
-    byDate[row.date].push(String(row.member_id))
+  const pageSize = 1000
+  let from = 0
+
+  while (true) {
+    const { data, error } = await supabase
+      .from('attendance')
+      .select('member_id, date, present')
+      .gte('date', startDate)
+      .lte('date', endDate)
+      .order('date', { ascending: true })
+      .order('member_id', { ascending: true })
+      .range(from, from + pageSize - 1)
+
+    if (error) throw error
+    if (data.length === 0) break
+
+    for (const row of data) {
+      if (!row.present) continue
+      if (!byDate[row.date]) byDate[row.date] = []
+      byDate[row.date].push(String(row.member_id))
+    }
+
+    if (data.length < pageSize) break
+    from += data.length
   }
+
   return byDate
+}
+
+export async function getAttendanceSummary() {
+  const counts = {}
+  const firstPresentDates = {}
+  const presentDatesByMember = {}
+  const recordedDates = new Set()
+  const pageSize = 1000
+  let from = 0
+
+  while (true) {
+    const { data, error } = await supabase
+      .from('attendance')
+      .select('member_id, date')
+      .eq('present', true)
+      .order('date', { ascending: true })
+      .order('member_id', { ascending: true })
+      .range(from, from + pageSize - 1)
+
+    if (error) throw error
+    if (data.length === 0) break
+
+    for (const row of data) {
+      const id = String(row.member_id)
+      counts[id] = (counts[id] ?? 0) + 1
+      recordedDates.add(row.date)
+      if (firstPresentDates[id] === undefined) firstPresentDates[id] = row.date
+      if (!presentDatesByMember[id]) presentDatesByMember[id] = []
+      presentDatesByMember[id].push(row.date)
+    }
+
+    if (data.length < pageSize) break
+    from += data.length
+  }
+
+  return {
+    counts,
+    recordedDates: [...recordedDates].sort(),
+    firstPresentDates,
+    presentDatesByMember,
+  }
+}
+
+export async function getFirstPresentDates() {
+  const { firstPresentDates } = await getAttendanceSummary()
+  return firstPresentDates
 }
 
 export async function setAttendance(memberId, date, present) {
@@ -199,7 +261,7 @@ export async function setMemberRewardClaimed(memberId, claimed) {
   if (error) {
     const fallback = await supabase
       .from('members')
-      .select(MEMBER_COLUMNS)
+      .select(LEGACY_MEMBER_COLUMNS)
       .eq('id', Number(memberId))
       .single()
     if (fallback.error) throw new Error(SAVE_ERROR)
